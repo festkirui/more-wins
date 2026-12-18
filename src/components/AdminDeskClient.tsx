@@ -5,12 +5,22 @@ import { useState } from "react";
 import AuthModal from "./AuthModal";
 import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
-import type { DailyEdition, PickOutcome, PublicUser } from "@/lib/types";
+import type {
+  DailyEdition,
+  PayAfterMatch,
+  PayAfterPayment,
+  PayAfterUserSummary,
+  PickOutcome,
+  PublicUser,
+} from "@/lib/types";
 
 interface AdminDeskClientProps {
   initialUser: PublicUser | null;
   initialTodayDate: string;
   initialEditions: DailyEdition[];
+  initialPayAfterMatches: PayAfterMatch[];
+  initialPayAfterPayments: PayAfterPayment[];
+  initialPayAfterUsers: PayAfterUserSummary[];
 }
 
 interface DraftPick {
@@ -69,17 +79,41 @@ export default function AdminDeskClient({
   initialUser,
   initialTodayDate,
   initialEditions,
+  initialPayAfterMatches,
+  initialPayAfterPayments,
+  initialPayAfterUsers,
 }: AdminDeskClientProps) {
   const [user, setUser] = useState<PublicUser | null>(initialUser);
   const [editions, setEditions] = useState<DailyEdition[]>(initialEditions);
   const [todayDate, setTodayDate] = useState(initialTodayDate);
-  const [activeTab, setActiveTab] = useState<"settle" | "publish">("settle");
+  const [activeTab, setActiveTab] = useState<"settle" | "publish" | "pay-after">("settle");
   const [authOpen, setAuthOpen] = useState(false);
 
   const [scoreInputs, setScoreInputs] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Pay After Matches state
+  const [payAfterMatches, setPayAfterMatches] =
+    useState<PayAfterMatch[]>(initialPayAfterMatches);
+  const [payAfterPayments, setPayAfterPayments] =
+    useState<PayAfterPayment[]>(initialPayAfterPayments);
+  const [payAfterUsers, setPayAfterUsers] =
+    useState<PayAfterUserSummary[]>(initialPayAfterUsers);
+  const [userSearch, setUserSearch] = useState("");
+  const [paScoreInputs, setPaScoreInputs] = useState<Record<string, string>>({});
+
+  const [paDate, setPaDate] = useState("2026-12-18");
+  const [paLeague, setPaLeague] = useState("PREMIER LEAGUE");
+  const [paTime, setPaTime] = useState("20:00");
+  const [paHome, setPaHome] = useState("");
+  const [paAway, setPaAway] = useState("");
+  const [paMarket, setPaMarket] = useState("");
+  const [paOdds, setPaOdds] = useState("1.85");
+  const [paFee, setPaFee] = useState("25");
+  const [paConfidence, setPaConfidence] = useState("85");
+  const [paNote, setPaNote] = useState("");
 
   // Publish form state
   const [pubDate, setPubDate] = useState("2026-12-18");
@@ -91,6 +125,15 @@ export default function AdminDeskClient({
   const [setAsToday, setSetAsToday] = useState(true);
   const [draftPicks, setDraftPicks] =
     useState<[DraftPick, DraftPick, DraftPick]>(EMPTY_PICKS);
+
+  async function loadPayAfterAdminData() {
+    const res = await fetch("/api/pay-after");
+    if (!res.ok) return;
+    const data = await res.json();
+    setPayAfterMatches(data.matches ?? []);
+    setPayAfterPayments(data.payments ?? []);
+    setPayAfterUsers(data.users ?? []);
+  }
 
   async function handleDemoAnalystSignIn() {
     setBusy(true);
@@ -104,7 +147,137 @@ export default function AdminDeskClient({
       const data = await res.json();
       if (res.ok && data.user) {
         setUser(data.user);
+        await loadPayAfterAdminData();
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleUserPayAfter(targetUserId: string, nextAccess: boolean) {
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/pay-after/access", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: targetUserId, payAfterAccess: nextAccess }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to update user access.");
+        return;
+      }
+      setPayAfterUsers(data.users ?? []);
+      setFeedback(
+        `${nextAccess ? "Opened" : "Revoked"} Pay After Matches access for ${data.updatedUser?.email ?? targetUserId}.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreatePayAfterMatch(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/pay-after", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          matchDate: paDate,
+          league: paLeague,
+          time: paTime,
+          home: paHome,
+          away: paAway,
+          market: paMarket,
+          odds: Number(paOdds),
+          fee: Number(paFee),
+          confidence: Number(paConfidence),
+          analystNote: paNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to create pay-after match.");
+        return;
+      }
+      setPayAfterMatches(data.matches ?? []);
+      setPaHome("");
+      setPaAway("");
+      setPaMarket("");
+      setPaNote("");
+      setFeedback(`Added Pay After match: ${data.match.home} vs ${data.match.away}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSettlePayAfterMatch(matchId: string, outcome: PickOutcome) {
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch(`/api/pay-after/${encodeURIComponent(matchId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          outcome,
+          finalScore: paScoreInputs[matchId] ?? "",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to settle pay-after match.");
+        return;
+      }
+      setPayAfterMatches(data.matches ?? []);
+      setFeedback(`Settled Pay After match ${matchId} as ${outcome.toUpperCase()}.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeletePayAfterMatch(matchId: string) {
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch(`/api/pay-after/${encodeURIComponent(matchId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to delete pay-after match.");
+        return;
+      }
+      setPayAfterMatches(data.matches ?? []);
+      setFeedback("Removed Pay After match.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdminMarkPaid(matchId: string, userId: string) {
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/pay-after/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ matchId, userId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to mark payment.");
+        return;
+      }
+      setPayAfterPayments(data.payments ?? []);
+      setFeedback("Marked Pay After fee as paid.");
     } finally {
       setBusy(false);
     }
@@ -252,6 +425,16 @@ export default function AdminDeskClient({
                   onClick={() => setActiveTab("publish")}
                 >
                   Publish New Daily Three
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === "pay-after" ? "active" : ""}
+                  onClick={() => {
+                    setActiveTab("pay-after");
+                    void loadPayAfterAdminData();
+                  }}
+                >
+                  Pay After Matches
                 </button>
               </div>
               <span className="status">
@@ -533,6 +716,384 @@ export default function AdminDeskClient({
                 </button>
               </form>
             )}
+
+            {activeTab === "pay-after" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 20, marginTop: 18 }}>
+                {/* 1. User Access Management */}
+                <div className="panelBox">
+                  <div className="panelTitle">
+                    <span>USER PAY-AFTER ACCESS CONTROL</span>
+                    <small>OPEN OR REVOKE PER USER</small>
+                  </div>
+                  <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+                    Open Pay After Matches access for specific members so they can view
+                    the exclusive matches you provide on{" "}
+                    <Link href="/pay-after" style={{ color: "var(--gold)" }}>
+                      /pay-after
+                    </Link>
+                    .
+                  </p>
+                  <div className="field" style={{ maxWidth: 360, marginBottom: 14 }}>
+                    <input
+                      className="input"
+                      placeholder="Filter users by name or email..."
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {payAfterUsers
+                      .filter((u) => {
+                        const q = userSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          u.name.toLowerCase().includes(q) ||
+                          u.email.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((u) => (
+                        <div
+                          key={u.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 12,
+                            flexWrap: "wrap",
+                            padding: 12,
+                            background: "#0e110f",
+                            border: "1px solid #242924",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 13 }}>
+                              {u.name}{" "}
+                              <span
+                                className={`outcomeBadge ${
+                                  u.payAfterAccess ? "outcome-won" : "outcome-void"
+                                }`}
+                                style={{ marginLeft: 8 }}
+                              >
+                                {u.payAfterAccess ? "ACCESS OPEN" : "LOCKED"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                              {u.email} • Role: {u.role.toUpperCase()} • Tier: {u.tier.toUpperCase()}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className={u.payAfterAccess ? "ghostBtn" : "goldbtn"}
+                            disabled={busy}
+                            onClick={() =>
+                              handleToggleUserPayAfter(u.id, !u.payAfterAccess)
+                            }
+                          >
+                            {u.payAfterAccess ? "Revoke Access" : "Open Access ↗"}
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                {/* 2. Provide New Pay After Match */}
+                <form onSubmit={handleCreatePayAfterMatch} className="panelBox">
+                  <div className="panelTitle">
+                    <span>PROVIDE PAY-AFTER MATCH</span>
+                    <small>VISIBLE TO OPENED USERS ONLY</small>
+                  </div>
+                  <div className="formRow">
+                    <div className="field">
+                      <label>Match Date</label>
+                      <input
+                        className="input"
+                        type="date"
+                        value={paDate}
+                        onChange={(e) => setPaDate(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>League</label>
+                      <input
+                        className="input"
+                        value={paLeague}
+                        onChange={(e) => setPaLeague(e.target.value)}
+                        placeholder="PREMIER LEAGUE"
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Kickoff Time</label>
+                      <input
+                        className="input"
+                        value={paTime}
+                        onChange={(e) => setPaTime(e.target.value)}
+                        placeholder="20:00"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="formRow">
+                    <div className="field">
+                      <label>Home Team</label>
+                      <input
+                        className="input"
+                        value={paHome}
+                        onChange={(e) => setPaHome(e.target.value)}
+                        placeholder="Real Madrid"
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Away Team</label>
+                      <input
+                        className="input"
+                        value={paAway}
+                        onChange={(e) => setPaAway(e.target.value)}
+                        placeholder="Sevilla"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="formRow">
+                    <div className="field">
+                      <label>Market / Selection</label>
+                      <input
+                        className="input"
+                        value={paMarket}
+                        onChange={(e) => setPaMarket(e.target.value)}
+                        placeholder="Real Madrid -1.0 Asian Handicap"
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Odds</label>
+                      <input
+                        className="input"
+                        type="number"
+                        step="0.01"
+                        min="1.05"
+                        value={paOdds}
+                        onChange={(e) => setPaOdds(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Fee After Win ($)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        step="1"
+                        min="1"
+                        value={paFee}
+                        onChange={(e) => setPaFee(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Confidence %</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min="50"
+                        max="99"
+                        value={paConfidence}
+                        onChange={(e) => setPaConfidence(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>Analyst Note</label>
+                    <textarea
+                      className="textarea"
+                      rows={2}
+                      value={paNote}
+                      onChange={(e) => setPaNote(e.target.value)}
+                      placeholder="Key tactical edge or injury report..."
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="goldbtn"
+                    style={{ marginTop: 14 }}
+                    disabled={busy}
+                  >
+                    {busy ? "Saving..." : "Publish Pay-After Match"} <span>↗</span>
+                  </button>
+                </form>
+
+                {/* 3. Settle & Track Payments */}
+                <div className="panelBox">
+                  <div className="panelTitle">
+                    <span>PROVIDED PAY-AFTER MATCHES &amp; SETTLEMENT</span>
+                    <small>{payAfterMatches.length} TOTAL</small>
+                  </div>
+                  {payAfterMatches.length === 0 ? (
+                    <p className="muted" style={{ fontSize: 12 }}>
+                      No pay-after matches created yet.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      {payAfterMatches.map((m) => {
+                        const openedMembers = payAfterUsers.filter(
+                          (u) => u.payAfterAccess && u.role !== "analyst"
+                        );
+
+                        return (
+                          <div
+                            key={m.id}
+                            style={{
+                              padding: 14,
+                              background: "#0e110f",
+                              border: "1px solid #242924",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 12,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 700, fontSize: 13 }}>
+                                  {m.home} vs {m.away}{" "}
+                                  <span
+                                    className={`outcomeBadge outcome-${m.outcome}`}
+                                    style={{ marginLeft: 8 }}
+                                  >
+                                    {m.outcome} {m.finalScore ? `(${m.finalScore})` : ""}
+                                  </span>
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    color: "var(--muted)",
+                                    marginTop: 4,
+                                  }}
+                                >
+                                  {m.league} • {m.matchDate} {m.time} • {m.market} @{" "}
+                                  {m.odds.toFixed(2)} • Fee: ${m.fee.toFixed(2)}
+                                </div>
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: 6,
+                                  alignItems: "center",
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <input
+                                  className="calcInput"
+                                  placeholder={m.finalScore ?? "Score 2 - 0"}
+                                  value={paScoreInputs[m.id] ?? m.finalScore ?? ""}
+                                  onChange={(e) =>
+                                    setPaScoreInputs((prev) => ({
+                                      ...prev,
+                                      [m.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                                {(["won", "lost", "void", "pending"] as PickOutcome[]).map(
+                                  (out) => (
+                                    <button
+                                      key={out}
+                                      type="button"
+                                      className={`ghostBtn ${
+                                        m.outcome === out ? "active" : ""
+                                      }`}
+                                      disabled={busy}
+                                      onClick={() => handleSettlePayAfterMatch(m.id, out)}
+                                    >
+                                      {out.toUpperCase()}
+                                    </button>
+                                  )
+                                )}
+                                <button
+                                  type="button"
+                                  className="ghostBtn"
+                                  disabled={busy}
+                                  onClick={() => handleDeletePayAfterMatch(m.id)}
+                                  title="Delete match"
+                                >
+                                  DELETE
+                                </button>
+                              </div>
+                            </div>
+
+                            {m.outcome === "won" && openedMembers.length > 0 && (
+                              <div
+                                style={{
+                                  marginTop: 12,
+                                  paddingTop: 10,
+                                  borderTop: "1px solid #1e231e",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 6,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontSize: 9,
+                                    letterSpacing: 1.4,
+                                    color: "var(--gold)",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  POST-WIN MEMBER PAYMENTS (${m.fee.toFixed(2)})
+                                </div>
+                                {openedMembers.map((member) => {
+                                  const payment = payAfterPayments.find(
+                                    (p) => p.matchId === m.id && p.userId === member.id
+                                  );
+                                  return (
+                                    <div
+                                      key={member.id}
+                                      style={{
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        alignItems: "center",
+                                        fontSize: 11,
+                                      }}
+                                    >
+                                      <span>
+                                        {member.name} ({member.email})
+                                      </span>
+                                      {payment ? (
+                                        <span style={{ color: "var(--win)", fontWeight: 700 }}>
+                                          ✓ PAID
+                                        </span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          className="ghostBtn"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            handleAdminMarkPaid(m.id, member.id)
+                                          }
+                                        >
+                                          Mark Paid
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -542,7 +1103,12 @@ export default function AdminDeskClient({
       <AuthModal
         open={authOpen}
         onClose={() => setAuthOpen(false)}
-        onSuccess={(signedIn) => setUser(signedIn)}
+        onSuccess={(signedIn) => {
+          setUser(signedIn);
+          if (signedIn.role === "analyst") {
+            void loadPayAfterAdminData();
+          }
+        }}
       />
     </main>
   );

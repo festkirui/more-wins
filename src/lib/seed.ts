@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import type { AppDatabase, DailyEdition, MemberUser } from "./types";
+import type { AppDatabase, DailyEdition, MemberUser, PayAfterMatch } from "./types";
 
 export function hashPassword(password: string): string {
   return crypto.createHash("sha256").update(`mw_salt_${password}`).digest("hex");
@@ -624,6 +624,7 @@ export const INITIAL_USERS: MemberUser[] = [
     role: "member",
     tier: "weekly",
     tierExpiresAt: "2026-12-24T23:59:59Z",
+    payAfterAccess: false,
     oddsFormat: "decimal",
     dailyAlertEnabled: true,
     unitSize: 25,
@@ -685,6 +686,7 @@ export const INITIAL_USERS: MemberUser[] = [
     role: "analyst",
     tier: "monthly",
     tierExpiresAt: "2027-01-17T23:59:59Z",
+    payAfterAccess: true,
     oddsFormat: "decimal",
     dailyAlertEnabled: true,
     unitSize: 50,
@@ -706,10 +708,48 @@ export const INITIAL_USERS: MemberUser[] = [
   },
 ];
 
+export const INITIAL_PAY_AFTER_MATCHES: PayAfterMatch[] = [
+  {
+    id: "pam-2026-12-18-1",
+    matchDate: "2026-12-18",
+    league: "PREMIER LEAGUE",
+    time: "20:00",
+    home: "Arsenal",
+    away: "Crystal Palace",
+    market: "Arsenal -1.0 Asian Handicap",
+    odds: 1.92,
+    fee: 25,
+    confidence: 86,
+    analystNote:
+      "High-conviction home spot. Palace missing two starting center-backs; Arsenal xG differential at Emirates is +1.45.",
+    outcome: "pending",
+    createdAt: "2026-12-18T10:00:00Z",
+  },
+  {
+    id: "pam-2026-12-16-1",
+    matchDate: "2026-12-16",
+    league: "SERIE A",
+    time: "20:45",
+    home: "Inter Milan",
+    away: "Lazio",
+    market: "Inter Win & Over 1.5 Goals",
+    odds: 1.88,
+    fee: 25,
+    confidence: 84,
+    analystNote:
+      "Inter dominated midfield territory and converted early transitions.",
+    outcome: "won",
+    finalScore: "2 - 0",
+    createdAt: "2026-12-16T11:00:00Z",
+  },
+];
+
 export function createInitialDatabase(): AppDatabase {
   return {
     todayDate: "2026-12-17",
     editions: structuredClone(INITIAL_EDITIONS),
     users: structuredClone(INITIAL_USERS),
+    payAfterMatches: structuredClone(INITIAL_PAY_AFTER_MATCHES),
+    payAfterPayments: [],
   };
 }

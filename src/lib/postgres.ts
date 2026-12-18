@@ -4,7 +4,7 @@ import {
   type VercelPoolClient,
 } from "@vercel/postgres";
 import { Pool as PgPool, type PoolClient as PgPoolClient, type QueryResultRow } from "pg";
-import { INITIAL_EDITIONS, INITIAL_USERS } from "./seed";
+import { INITIAL_EDITIONS, INITIAL_PAY_AFTER_MATCHES, INITIAL_USERS } from "./seed";
 
 export interface DbClient {
   query<T extends object = Record<string, unknown>>(
@@ -166,6 +166,7 @@ const SCHEMA_STATEMENTS = [
     role TEXT NOT NULL DEFAULT 'member',
     tier TEXT NOT NULL DEFAULT 'none',
     tier_expires_at TIMESTAMPTZ,
+    pay_after_access BOOLEAN NOT NULL DEFAULT FALSE,
     odds_format TEXT NOT NULL DEFAULT 'decimal',
     daily_alert_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     unit_size INTEGER NOT NULL DEFAULT 20,
@@ -200,6 +201,34 @@ const SCHEMA_STATEMENTS = [
     date TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_invoices_user_date ON invoices (user_id, date DESC)`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS pay_after_access BOOLEAN NOT NULL DEFAULT FALSE`,
+  `CREATE TABLE IF NOT EXISTS pay_after_matches (
+    id TEXT PRIMARY KEY,
+    match_date TEXT NOT NULL,
+    league TEXT NOT NULL,
+    kickoff_time TEXT NOT NULL,
+    home TEXT NOT NULL,
+    away TEXT NOT NULL,
+    market TEXT NOT NULL,
+    odds NUMERIC(6, 2) NOT NULL,
+    fee NUMERIC(10, 2) NOT NULL,
+    confidence SMALLINT NOT NULL,
+    analyst_note TEXT NOT NULL,
+    outcome TEXT NOT NULL DEFAULT 'pending',
+    final_score TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_pay_after_matches_date ON pay_after_matches (match_date DESC, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS pay_after_payments (
+    id TEXT PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES pay_after_matches(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount NUMERIC(10, 2) NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paid',
+    paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (match_id, user_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_pay_after_payments_user ON pay_after_payments (user_id, paid_at DESC)`,
 ];
 
 async function seedInitialData(client: DbClient): Promise<void> {
@@ -271,10 +300,10 @@ async function seedInitialData(client: DbClient): Promise<void> {
     await client.query(
       `INSERT INTO users (
          id, name, email, password_hash, role, tier, tier_expires_at,
-         odds_format, daily_alert_enabled, unit_size, daily_stake_limit,
+         pay_after_access, odds_format, daily_alert_enabled, unit_size, daily_stake_limit,
          saved_pick_ids, created_at
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)
        ON CONFLICT (id) DO NOTHING`,
       [
         user.id,
@@ -284,6 +313,7 @@ async function seedInitialData(client: DbClient): Promise<void> {
         user.role,
         user.tier,
         user.tierExpiresAt ?? null,
+        user.payAfterAccess ?? false,
         user.oddsFormat,
         user.dailyAlertEnabled,
         user.unitSize,
@@ -335,6 +365,33 @@ async function seedInitialData(client: DbClient): Promise<void> {
         ]
       );
     }
+  }
+
+  for (const match of INITIAL_PAY_AFTER_MATCHES) {
+    await client.query(
+      `INSERT INTO pay_after_matches (
+         id, match_date, league, kickoff_time, home, away, market, odds, fee,
+         confidence, analyst_note, outcome, final_score, created_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        match.id,
+        match.matchDate,
+        match.league,
+        match.time,
+        match.home,
+        match.away,
+        match.market,
+        match.odds,
+        match.fee,
+        match.confidence,
+        match.analystNote,
+        match.outcome,
+        match.finalScore ?? null,
+        match.createdAt,
+      ]
+    );
   }
 }
 

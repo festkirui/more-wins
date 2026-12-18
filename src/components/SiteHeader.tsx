@@ -52,6 +52,9 @@ export default function SiteHeader({ user, onOpenAuth }: SiteHeaderProps) {
           <Link href="/member" onClick={() => setMenuOpen(false)}>
             Member Portal
           </Link>
+          <Link href="/pay-after" onClick={() => setMenuOpen(false)}>
+            Pay After
+          </Link>
           {user?.role === "analyst" && (
             <Link href="/admin" onClick={() => setMenuOpen(false)}>
               Analyst Desk

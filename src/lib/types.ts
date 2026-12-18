@@ -84,6 +84,7 @@ export interface MemberUser {
   role: "member" | "analyst";
   tier: MembershipTier;
   tierExpiresAt?: string;
+  payAfterAccess: boolean;
   oddsFormat: OddsFormat;
   dailyAlertEnabled: boolean;
   unitSize: number;
@@ -137,8 +138,46 @@ export interface PerformanceSummary {
   equityCurve: EquityPoint[];
 }
 
+export interface PayAfterMatch {
+  id: string;
+  matchDate: string; // YYYY-MM-DD
+  league: string;
+  time: string;
+  home: string;
+  away: string;
+  market: string;
+  odds: number;
+  fee: number;
+  confidence: number;
+  analystNote: string;
+  outcome: PickOutcome;
+  finalScore?: string;
+  createdAt: string;
+}
+
+export interface PayAfterPayment {
+  id: string;
+  matchId: string;
+  userId: string;
+  amount: number;
+  status: "paid";
+  paidAt: string;
+}
+
+export interface PayAfterUserSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: "member" | "analyst";
+  tier: MembershipTier;
+  payAfterAccess: boolean;
+  createdAt: string;
+}
+
 export interface AppDatabase {
   todayDate: string;
   editions: DailyEdition[];
   users: MemberUser[];
+  payAfterMatches?: PayAfterMatch[];
+  payAfterPayments?: PayAfterPayment[];
 }

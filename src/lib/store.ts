@@ -21,6 +21,9 @@ import type {
   MemberUser,
   MembershipTier,
   OddsFormat,
+  PayAfterMatch,
+  PayAfterPayment,
+  PayAfterUserSummary,
   PickOutcome,
   PublicUser,
   TrackedBet,
@@ -39,7 +42,10 @@ export function isUsingPostgres(): boolean {
 
 export function sanitizeUser(user: MemberUser): PublicUser {
   const { passwordHash: _removed, ...rest } = user;
-  return rest;
+  return {
+    ...rest,
+    payAfterAccess: Boolean(rest.payAfterAccess),
+  };
 }
 
 export function sortEditionsDesc(editions: DailyEdition[]): DailyEdition[] {
@@ -55,6 +61,16 @@ async function readLocalDatabase(): Promise<AppDatabase> {
     if (!parsed.editions || !parsed.users) {
       throw new Error("Invalid DB shape");
     }
+    parsed.payAfterMatches = Array.isArray(parsed.payAfterMatches)
+      ? parsed.payAfterMatches
+      : [];
+    parsed.payAfterPayments = Array.isArray(parsed.payAfterPayments)
+      ? parsed.payAfterPayments
+      : [];
+    parsed.users = parsed.users.map((u) => ({
+      ...u,
+      payAfterAccess: Boolean(u.payAfterAccess),
+    }));
     return parsed;
   } catch {
     const initial = createInitialDatabase();
@@ -119,6 +135,7 @@ interface UserRow {
   role: "member" | "analyst";
   tier: MembershipTier;
   tier_expires_at: Date | string | null;
+  pay_after_access: boolean;
   odds_format: OddsFormat;
   daily_alert_enabled: boolean;
   unit_size: number;
@@ -215,6 +232,7 @@ function mapUserRows(
     tierExpiresAt: userRow.tier_expires_at
       ? toIsoString(userRow.tier_expires_at)
       : undefined,
+    payAfterAccess: Boolean(userRow.pay_after_access),
     oddsFormat: userRow.odds_format,
     dailyAlertEnabled: Boolean(userRow.daily_alert_enabled),
     unitSize: Number(userRow.unit_size),
@@ -285,7 +303,7 @@ async function loadPgUserById(
   };
 
   const userRows = await runQuery<UserRow>(
-    `SELECT id, name, email, role, tier, tier_expires_at, odds_format,
+    `SELECT id, name, email, role, tier, tier_expires_at, pay_after_access, odds_format,
             daily_alert_enabled, unit_size, daily_stake_limit, saved_pick_ids, created_at
      FROM users
      WHERE id = $1`,
@@ -417,6 +435,7 @@ export async function registerUser(params: {
         passwordHash,
         role: "member",
         tier: "none",
+        payAfterAccess: false,
         oddsFormat: "decimal",
         dailyAlertEnabled: true,
         unitSize: 20,
@@ -616,6 +635,7 @@ export async function checkoutMembership(params: {
             passwordHash: hashPassword(password),
             role: "member",
             tier: "none",
+            payAfterAccess: false,
             oddsFormat: "decimal",
             dailyAlertEnabled: true,
             unitSize: 20,
@@ -1183,4 +1203,391 @@ export async function checkDatabaseHealth(): Promise<{
       error: err instanceof Error ? err.message : "Database check failed",
     };
   }
+}
+
+// ---------- Pay After Matches module ----------
+
+interface PayAfterMatchRow {
+  id: string;
+  match_date: string;
+  league: string;
+  kickoff_time: string;
+  home: string;
+  away: string;
+  market: string;
+  odds: string | number;
+  fee: string | number;
+  confidence: number;
+  analyst_note: string;
+  outcome: PickOutcome;
+  final_score: string | null;
+  created_at: Date | string;
+}
+
+interface PayAfterPaymentRow {
+  id: string;
+  match_id: string;
+  user_id: string;
+  amount: string | number;
+  status: "paid";
+  paid_at: Date | string;
+}
+
+function mapPayAfterMatchRow(row: PayAfterMatchRow): PayAfterMatch {
+  return {
+    id: row.id,
+    matchDate: row.match_date,
+    league: row.league,
+    time: row.kickoff_time,
+    home: row.home,
+    away: row.away,
+    market: row.market,
+    odds: Number(row.odds),
+    fee: Number(row.fee),
+    confidence: Number(row.confidence),
+    analystNote: row.analyst_note,
+    outcome: row.outcome,
+    finalScore: row.final_score ?? undefined,
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+function mapPayAfterPaymentRow(row: PayAfterPaymentRow): PayAfterPayment {
+  return {
+    id: row.id,
+    matchId: row.match_id,
+    userId: row.user_id,
+    amount: Number(row.amount),
+    status: row.status,
+    paidAt: toIsoString(row.paid_at),
+  };
+}
+
+function sortPayAfterMatches(matches: PayAfterMatch[]): PayAfterMatch[] {
+  return [...matches].sort((a, b) => {
+    const dateCmp = b.matchDate.localeCompare(a.matchDate);
+    if (dateCmp !== 0) return dateCmp;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
+export async function listPayAfterMatches(): Promise<PayAfterMatch[]> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    return sortPayAfterMatches(db.payAfterMatches ?? []);
+  }
+
+  const rows = await queryPg<PayAfterMatchRow>(
+    `SELECT id, match_date, league, kickoff_time, home, away, market, odds, fee,
+            confidence, analyst_note, outcome, final_score, created_at
+     FROM pay_after_matches
+     ORDER BY match_date DESC, created_at DESC`
+  );
+  return rows.map(mapPayAfterMatchRow);
+}
+
+export async function listPayAfterPayments(
+  userId?: string
+): Promise<PayAfterPayment[]> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    const all = db.payAfterPayments ?? [];
+    const filtered = userId ? all.filter((p) => p.userId === userId) : all;
+    return [...filtered].sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  }
+
+  const rows = userId
+    ? await queryPg<PayAfterPaymentRow>(
+        `SELECT id, match_id, user_id, amount, status, paid_at
+         FROM pay_after_payments
+         WHERE user_id = $1
+         ORDER BY paid_at DESC`,
+        [userId]
+      )
+    : await queryPg<PayAfterPaymentRow>(
+        `SELECT id, match_id, user_id, amount, status, paid_at
+         FROM pay_after_payments
+         ORDER BY paid_at DESC`
+      );
+  return rows.map(mapPayAfterPaymentRow);
+}
+
+export async function listUsersForPayAfterAdmin(): Promise<PayAfterUserSummary[]> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    return [...db.users]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        tier: u.tier,
+        payAfterAccess: Boolean(u.payAfterAccess),
+        createdAt: u.createdAt,
+      }));
+  }
+
+  const rows = await queryPg<{
+    id: string;
+    name: string;
+    email: string;
+    role: "member" | "analyst";
+    tier: MembershipTier;
+    pay_after_access: boolean;
+    created_at: Date | string;
+  }>(
+    `SELECT id, name, email, role, tier, pay_after_access, created_at
+     FROM users
+     ORDER BY created_at DESC`
+  );
+
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    role: r.role,
+    tier: r.tier,
+    payAfterAccess: Boolean(r.pay_after_access),
+    createdAt: toIsoString(r.created_at),
+  }));
+}
+
+export async function setUserPayAfterAccess(
+  userId: string,
+  enabled: boolean
+): Promise<PayAfterUserSummary | null> {
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const user = db.users.find((u) => u.id === userId);
+      if (!user) return null;
+      user.payAfterAccess = enabled;
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        tier: user.tier,
+        payAfterAccess: user.payAfterAccess,
+        createdAt: user.createdAt,
+      };
+    });
+  }
+
+  const rows = await queryPg<{
+    id: string;
+    name: string;
+    email: string;
+    role: "member" | "analyst";
+    tier: MembershipTier;
+    pay_after_access: boolean;
+    created_at: Date | string;
+  }>(
+    `UPDATE users
+     SET pay_after_access = $1
+     WHERE id = $2
+     RETURNING id, name, email, role, tier, pay_after_access, created_at`,
+    [enabled, userId]
+  );
+
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    tier: row.tier,
+    payAfterAccess: Boolean(row.pay_after_access),
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+export interface CreatePayAfterMatchInput {
+  matchDate: string;
+  league: string;
+  time: string;
+  home: string;
+  away: string;
+  market: string;
+  odds: number;
+  fee: number;
+  confidence: number;
+  analystNote: string;
+}
+
+export async function createPayAfterMatch(
+  input: CreatePayAfterMatchInput
+): Promise<PayAfterMatch> {
+  const id = `pam-${input.matchDate}-${crypto.randomUUID().slice(0, 6)}`;
+  const createdAt = new Date().toISOString();
+  const match: PayAfterMatch = {
+    id,
+    matchDate: input.matchDate,
+    league: input.league.trim().toUpperCase(),
+    time: input.time.trim(),
+    home: input.home.trim(),
+    away: input.away.trim(),
+    market: input.market.trim(),
+    odds: Number(Number(input.odds).toFixed(2)),
+    fee: Number(Number(input.fee).toFixed(2)),
+    confidence: Math.min(99, Math.max(50, Math.round(Number(input.confidence)))),
+    analystNote: input.analystNote.trim(),
+    outcome: "pending",
+    createdAt,
+  };
+
+  if (!isUsingPostgres()) {
+    await mutateLocalDatabase((db) => {
+      db.payAfterMatches ??= [];
+      db.payAfterMatches.unshift(match);
+    });
+    return match;
+  }
+
+  const rows = await queryPg<PayAfterMatchRow>(
+    `INSERT INTO pay_after_matches (
+       id, match_date, league, kickoff_time, home, away, market, odds, fee,
+       confidence, analyst_note, outcome, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12)
+     RETURNING id, match_date, league, kickoff_time, home, away, market, odds, fee,
+               confidence, analyst_note, outcome, final_score, created_at`,
+    [
+      match.id,
+      match.matchDate,
+      match.league,
+      match.time,
+      match.home,
+      match.away,
+      match.market,
+      match.odds,
+      match.fee,
+      match.confidence,
+      match.analystNote,
+      match.createdAt,
+    ]
+  );
+
+  return mapPayAfterMatchRow(rows[0]);
+}
+
+export async function settlePayAfterMatch(
+  matchId: string,
+  outcome: PickOutcome,
+  finalScore?: string
+): Promise<PayAfterMatch | null> {
+  const cleanScore = finalScore?.trim() || undefined;
+
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const target = (db.payAfterMatches ?? []).find((m) => m.id === matchId);
+      if (!target) return null;
+      target.outcome = outcome;
+      target.finalScore = cleanScore;
+      return { ...target };
+    });
+  }
+
+  const rows = await queryPg<PayAfterMatchRow>(
+    `UPDATE pay_after_matches
+     SET outcome = $1, final_score = $2
+     WHERE id = $3
+     RETURNING id, match_date, league, kickoff_time, home, away, market, odds, fee,
+               confidence, analyst_note, outcome, final_score, created_at`,
+    [outcome, cleanScore ?? null, matchId]
+  );
+
+  return rows[0] ? mapPayAfterMatchRow(rows[0]) : null;
+}
+
+export async function deletePayAfterMatch(matchId: string): Promise<boolean> {
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const before = (db.payAfterMatches ?? []).length;
+      db.payAfterMatches = (db.payAfterMatches ?? []).filter(
+        (m) => m.id !== matchId
+      );
+      db.payAfterPayments = (db.payAfterPayments ?? []).filter(
+        (p) => p.matchId !== matchId
+      );
+      return db.payAfterMatches.length < before;
+    });
+  }
+
+  const rows = await queryPg<{ id: string }>(
+    `DELETE FROM pay_after_matches WHERE id = $1 RETURNING id`,
+    [matchId]
+  );
+  return rows.length > 0;
+}
+
+export async function recordPayAfterPayment(
+  matchId: string,
+  userId: string
+): Promise<{ payment: PayAfterPayment } | { error: string }> {
+  const paidAt = new Date().toISOString();
+
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const match = (db.payAfterMatches ?? []).find((m) => m.id === matchId);
+      if (!match) return { error: "Pay-after match not found." } as const;
+      if (match.outcome !== "won") {
+        return { error: "Only won matches require payment." } as const;
+      }
+
+      db.payAfterPayments ??= [];
+      const existing = db.payAfterPayments.find(
+        (p) => p.matchId === matchId && p.userId === userId
+      );
+      if (existing) {
+        return { payment: existing } as const;
+      }
+
+      const payment: PayAfterPayment = {
+        id: `pap-${crypto.randomUUID().slice(0, 8)}`,
+        matchId,
+        userId,
+        amount: match.fee,
+        status: "paid",
+        paidAt,
+      };
+      db.payAfterPayments.unshift(payment);
+      return { payment } as const;
+    });
+  }
+
+  return withPgTransaction(async (client) => {
+    const matchRes = await client.query<{ fee: string | number; outcome: PickOutcome }>(
+      `SELECT fee, outcome FROM pay_after_matches WHERE id = $1`,
+      [matchId]
+    );
+    const match = matchRes.rows[0];
+    if (!match) {
+      return { error: "Pay-after match not found." } as const;
+    }
+    if (match.outcome !== "won") {
+      return { error: "Only won matches require payment." } as const;
+    }
+
+    const existingRes = await client.query<PayAfterPaymentRow>(
+      `SELECT id, match_id, user_id, amount, status, paid_at
+       FROM pay_after_payments
+       WHERE match_id = $1 AND user_id = $2`,
+      [matchId, userId]
+    );
+    if (existingRes.rows[0]) {
+      return { payment: mapPayAfterPaymentRow(existingRes.rows[0]) } as const;
+    }
+
+    const id = `pap-${crypto.randomUUID().slice(0, 8)}`;
+    const insertRes = await client.query<PayAfterPaymentRow>(
+      `INSERT INTO pay_after_payments (id, match_id, user_id, amount, status, paid_at)
+       VALUES ($1, $2, $3, $4, 'paid', $5)
+       RETURNING id, match_id, user_id, amount, status, paid_at`,
+      [id, matchId, userId, Number(match.fee), paidAt]
+    );
+
+    return { payment: mapPayAfterPaymentRow(insertRes.rows[0]) } as const;
+  });
 }

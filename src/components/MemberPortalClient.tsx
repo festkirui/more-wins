@@ -192,6 +192,38 @@ export default function MemberPortalClient({
             <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
               <div className="panelBox">
                 <div className="panelTitle">
+                  <span>PAY AFTER MATCHES</span>
+                  <small>
+                    {user.payAfterAccess || user.role === "analyst"
+                      ? "ACCESS OPEN"
+                      : "ADMIN APPROVAL REQUIRED"}
+                  </small>
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                    {user.payAfterAccess || user.role === "analyst"
+                      ? "Your account has Pay After Matches access enabled. View provided matches and settle fees only after wins."
+                      : "Pay After Matches are opened per member by the admin. Once opened, you can view matches and pay only after a win."}
+                  </p>
+                  <Link href="/pay-after" className="goldbtn">
+                    {user.payAfterAccess || user.role === "analyst"
+                      ? "Open Pay After Desk"
+                      : "Check Access Status"}{" "}
+                    <span>↗</span>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="panelBox">
+                <div className="panelTitle">
                   <span>PERSONAL BET TRACKER</span>
                   <small>{user.trackedBets.length} LOGGED</small>
                 </div>

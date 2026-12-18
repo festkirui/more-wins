@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'member',
   tier TEXT NOT NULL DEFAULT 'none',
   tier_expires_at TIMESTAMPTZ,
+  pay_after_access BOOLEAN NOT NULL DEFAULT FALSE,
   odds_format TEXT NOT NULL DEFAULT 'decimal',
   daily_alert_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   unit_size INTEGER NOT NULL DEFAULT 20,
@@ -90,3 +91,36 @@ CREATE TABLE IF NOT EXISTS invoices (
 
 CREATE INDEX IF NOT EXISTS idx_invoices_user_date
   ON invoices (user_id, date DESC);
+
+CREATE TABLE IF NOT EXISTS pay_after_matches (
+  id TEXT PRIMARY KEY,
+  match_date TEXT NOT NULL,
+  league TEXT NOT NULL,
+  kickoff_time TEXT NOT NULL,
+  home TEXT NOT NULL,
+  away TEXT NOT NULL,
+  market TEXT NOT NULL,
+  odds NUMERIC(6, 2) NOT NULL,
+  fee NUMERIC(10, 2) NOT NULL,
+  confidence SMALLINT NOT NULL,
+  analyst_note TEXT NOT NULL,
+  outcome TEXT NOT NULL DEFAULT 'pending',
+  final_score TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pay_after_matches_date
+  ON pay_after_matches (match_date DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pay_after_payments (
+  id TEXT PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES pay_after_matches(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount NUMERIC(10, 2) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'paid',
+  paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (match_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_pay_after_payments_user
+  ON pay_after_payments (user_id, paid_at DESC);
