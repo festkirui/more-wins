@@ -177,7 +177,20 @@ export default function PayAfterClient({
               Your account (<strong>{user.email}</strong>) does not currently have
               Pay After Matches access enabled. Once the admin opens access for your
               account from the Analyst Desk, all provided matches will appear here
-              automatically.
+              automatically. Need access? Contact admin on Telegram{" "}
+              <a
+                href="https://t.me/surematches006"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "var(--gold)", fontWeight: 700 }}
+              >
+                @surematches006
+              </a>{" "}
+              or via{" "}
+              <Link href="/chat" style={{ color: "var(--gold)", fontWeight: 700 }}>
+                Site Chat
+              </Link>
+              .
             </p>
             <div style={{ display: "flex", gap: 12, marginTop: 18, flexWrap: "wrap" }}>
               <button
@@ -328,28 +341,53 @@ export default function PayAfterClient({
                         )}
 
                         {isWon && !isPaid && (
-                          <>
-                            <span
+                          <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10 }}>
+                            <div
                               style={{
-                                fontSize: 12,
-                                color: "var(--gold)",
-                                fontWeight: 700,
+                                padding: "10px 12px",
+                                background: "rgba(214, 173, 97, 0.08)",
+                                border: "1px solid rgba(214, 173, 97, 0.45)",
+                                fontSize: 11,
+                                lineHeight: 1.5,
                               }}
                             >
-                              Match Won — Fee Due: ${m.fee.toFixed(2)}
-                            </span>
-                            <button
-                              type="button"
-                              className="goldbtn"
-                              disabled={busyId === m.id}
-                              onClick={() => handlePayMatch(m.id)}
+                              <strong style={{ color: "var(--gold)" }}>
+                                ⚠ M-Pesa Safaricom: +254729270116
+                              </strong>{" "}
+                              — Send <strong>${m.fee.toFixed(2)}</strong> via M-Pesa
+                              and <strong>wait for confirmation after payment</strong>.
+                            </div>
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 12,
+                                flexWrap: "wrap",
+                              }}
                             >
-                              {busyId === m.id
-                                ? "Processing..."
-                                : `Settle $${m.fee.toFixed(2)} Fee`}{" "}
-                              <span>↗</span>
-                            </button>
-                          </>
+                              <span
+                                style={{
+                                  fontSize: 12,
+                                  color: "var(--gold)",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Match Won — Fee Due: ${m.fee.toFixed(2)}
+                              </span>
+                              <button
+                                type="button"
+                                className="goldbtn"
+                                disabled={busyId === m.id}
+                                onClick={() => handlePayMatch(m.id)}
+                              >
+                                {busyId === m.id
+                                  ? "Processing..."
+                                  : `Confirm M-Pesa Payment ($${m.fee.toFixed(2)})`}{" "}
+                                <span>↗</span>
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </div>
                     </div>

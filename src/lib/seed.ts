@@ -751,5 +751,6 @@ export function createInitialDatabase(): AppDatabase {
     users: structuredClone(INITIAL_USERS),
     payAfterMatches: structuredClone(INITIAL_PAY_AFTER_MATCHES),
     payAfterPayments: [],
+    adminMessages: [],
   };
 }

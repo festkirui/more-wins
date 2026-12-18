@@ -12,6 +12,7 @@ import {
 } from "./postgres";
 import { createInitialDatabase, hashPassword } from "./seed";
 import type {
+  AdminChatMessage,
   AppDatabase,
   BookmakerQuote,
   DailyEdition,
@@ -66,6 +67,9 @@ async function readLocalDatabase(): Promise<AppDatabase> {
       : [];
     parsed.payAfterPayments = Array.isArray(parsed.payAfterPayments)
       ? parsed.payAfterPayments
+      : [];
+    parsed.adminMessages = Array.isArray(parsed.adminMessages)
+      ? parsed.adminMessages
       : [];
     parsed.users = parsed.users.map((u) => ({
       ...u,
@@ -1590,4 +1594,178 @@ export async function recordPayAfterPayment(
 
     return { payment: mapPayAfterPaymentRow(insertRes.rows[0]) } as const;
   });
+}
+
+// ---------- Admin Contact / Support Chat ----------
+
+interface AdminMessageRow {
+  id: string;
+  user_id: string | null;
+  sender_name: string;
+  sender_email: string;
+  subject: string;
+  message: string;
+  status: "unread" | "read" | "replied";
+  admin_reply: string | null;
+  replied_at: Date | string | null;
+  created_at: Date | string;
+}
+
+function mapAdminMessageRow(row: AdminMessageRow): AdminChatMessage {
+  return {
+    id: row.id,
+    userId: row.user_id ?? undefined,
+    senderName: row.sender_name,
+    senderEmail: row.sender_email,
+    subject: row.subject,
+    message: row.message,
+    status: row.status,
+    adminReply: row.admin_reply ?? undefined,
+    repliedAt: row.replied_at ? toIsoString(row.replied_at) : undefined,
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+export async function listAdminMessages(filter?: {
+  userId?: string;
+  email?: string;
+}): Promise<AdminChatMessage[]> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    let list = db.adminMessages ?? [];
+    if (filter?.userId || filter?.email) {
+      const targetEmail = filter.email?.toLowerCase();
+      list = list.filter(
+        (m) =>
+          (filter.userId && m.userId === filter.userId) ||
+          (targetEmail && m.senderEmail.toLowerCase() === targetEmail)
+      );
+    }
+    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  if (filter?.userId || filter?.email) {
+    const rows = await queryPg<AdminMessageRow>(
+      `SELECT id, user_id, sender_name, sender_email, subject, message, status,
+              admin_reply, replied_at, created_at
+       FROM admin_messages
+       WHERE ($1::text IS NOT NULL AND user_id = $1)
+          OR ($2::text IS NOT NULL AND LOWER(sender_email) = LOWER($2))
+       ORDER BY created_at DESC`,
+      [filter.userId ?? null, filter.email ?? null]
+    );
+    return rows.map(mapAdminMessageRow);
+  }
+
+  const rows = await queryPg<AdminMessageRow>(
+    `SELECT id, user_id, sender_name, sender_email, subject, message, status,
+            admin_reply, replied_at, created_at
+     FROM admin_messages
+     ORDER BY created_at DESC`
+  );
+  return rows.map(mapAdminMessageRow);
+}
+
+export async function createAdminMessage(input: {
+  userId?: string;
+  senderName: string;
+  senderEmail: string;
+  subject: string;
+  message: string;
+}): Promise<AdminChatMessage> {
+  const createdAt = new Date().toISOString();
+  const msg: AdminChatMessage = {
+    id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+    userId: input.userId,
+    senderName: input.senderName.trim(),
+    senderEmail: input.senderEmail.trim().toLowerCase(),
+    subject: input.subject.trim() || "General Inquiry",
+    message: input.message.trim(),
+    status: "unread",
+    createdAt,
+  };
+
+  if (!isUsingPostgres()) {
+    await mutateLocalDatabase((db) => {
+      db.adminMessages ??= [];
+      db.adminMessages.unshift(msg);
+    });
+    return msg;
+  }
+
+  const rows = await queryPg<AdminMessageRow>(
+    `INSERT INTO admin_messages (
+       id, user_id, sender_name, sender_email, subject, message, status, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, 'unread', $7)
+     RETURNING id, user_id, sender_name, sender_email, subject, message, status,
+               admin_reply, replied_at, created_at`,
+    [
+      msg.id,
+      msg.userId ?? null,
+      msg.senderName,
+      msg.senderEmail,
+      msg.subject,
+      msg.message,
+      msg.createdAt,
+    ]
+  );
+
+  return mapAdminMessageRow(rows[0]);
+}
+
+export async function replyAdminMessage(
+  id: string,
+  adminReply: string
+): Promise<AdminChatMessage | null> {
+  const cleanReply = adminReply.trim();
+  const repliedAt = new Date().toISOString();
+
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const target = (db.adminMessages ?? []).find((m) => m.id === id);
+      if (!target) return null;
+      target.adminReply = cleanReply;
+      target.repliedAt = repliedAt;
+      target.status = "replied";
+      return { ...target };
+    });
+  }
+
+  const rows = await queryPg<AdminMessageRow>(
+    `UPDATE admin_messages
+     SET admin_reply = $1, replied_at = $2, status = 'replied'
+     WHERE id = $3
+     RETURNING id, user_id, sender_name, sender_email, subject, message, status,
+               admin_reply, replied_at, created_at`,
+    [cleanReply, repliedAt, id]
+  );
+
+  return rows[0] ? mapAdminMessageRow(rows[0]) : null;
+}
+
+export async function markAdminMessageRead(
+  id: string
+): Promise<AdminChatMessage | null> {
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const target = (db.adminMessages ?? []).find((m) => m.id === id);
+      if (!target) return null;
+      if (target.status === "unread") {
+        target.status = "read";
+      }
+      return { ...target };
+    });
+  }
+
+  const rows = await queryPg<AdminMessageRow>(
+    `UPDATE admin_messages
+     SET status = CASE WHEN status = 'unread' THEN 'read' ELSE status END
+     WHERE id = $1
+     RETURNING id, user_id, sender_name, sender_email, subject, message, status,
+               admin_reply, replied_at, created_at`,
+    [id]
+  );
+
+  return rows[0] ? mapAdminMessageRow(rows[0]) : null;
 }

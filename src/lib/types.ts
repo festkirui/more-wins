@@ -174,10 +174,24 @@ export interface PayAfterUserSummary {
   createdAt: string;
 }
 
+export interface AdminChatMessage {
+  id: string;
+  userId?: string;
+  senderName: string;
+  senderEmail: string;
+  subject: string;
+  message: string;
+  status: "unread" | "read" | "replied";
+  adminReply?: string;
+  repliedAt?: string;
+  createdAt: string;
+}
+
 export interface AppDatabase {
   todayDate: string;
   editions: DailyEdition[];
   users: MemberUser[];
   payAfterMatches?: PayAfterMatch[];
   payAfterPayments?: PayAfterPayment[];
+  adminMessages?: AdminChatMessage[];
 }

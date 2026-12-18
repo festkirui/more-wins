@@ -2,6 +2,7 @@ import AdminDeskClient from "@/components/AdminDeskClient";
 import { getSessionUser } from "@/lib/auth";
 import {
   getCatalogSnapshot,
+  listAdminMessages,
   listPayAfterMatches,
   listPayAfterPayments,
   listUsersForPayAfterAdmin,
@@ -16,13 +17,15 @@ export default async function AdminPage() {
   ]);
 
   const isAnalyst = user?.role === "analyst";
-  const [payAfterMatches, payAfterPayments, payAfterUsers] = isAnalyst
-    ? await Promise.all([
-        listPayAfterMatches(),
-        listPayAfterPayments(),
-        listUsersForPayAfterAdmin(),
-      ])
-    : [[], [], []];
+  const [payAfterMatches, payAfterPayments, payAfterUsers, adminMessages] =
+    isAnalyst
+      ? await Promise.all([
+          listPayAfterMatches(),
+          listPayAfterPayments(),
+          listUsersForPayAfterAdmin(),
+          listAdminMessages(),
+        ])
+      : [[], [], [], []];
 
   return (
     <AdminDeskClient
@@ -32,6 +35,7 @@ export default async function AdminPage() {
       initialPayAfterMatches={payAfterMatches}
       initialPayAfterPayments={payAfterPayments}
       initialPayAfterUsers={payAfterUsers}
+      initialAdminMessages={adminMessages}
     />
   );
 }

@@ -6,6 +6,7 @@ import AuthModal from "./AuthModal";
 import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
 import type {
+  AdminChatMessage,
   DailyEdition,
   PayAfterMatch,
   PayAfterPayment,
@@ -21,6 +22,7 @@ interface AdminDeskClientProps {
   initialPayAfterMatches: PayAfterMatch[];
   initialPayAfterPayments: PayAfterPayment[];
   initialPayAfterUsers: PayAfterUserSummary[];
+  initialAdminMessages: AdminChatMessage[];
 }
 
 interface DraftPick {
@@ -82,11 +84,14 @@ export default function AdminDeskClient({
   initialPayAfterMatches,
   initialPayAfterPayments,
   initialPayAfterUsers,
+  initialAdminMessages,
 }: AdminDeskClientProps) {
   const [user, setUser] = useState<PublicUser | null>(initialUser);
   const [editions, setEditions] = useState<DailyEdition[]>(initialEditions);
   const [todayDate, setTodayDate] = useState(initialTodayDate);
-  const [activeTab, setActiveTab] = useState<"settle" | "publish" | "pay-after">("settle");
+  const [activeTab, setActiveTab] = useState<
+    "settle" | "publish" | "pay-after" | "messages"
+  >("settle");
   const [authOpen, setAuthOpen] = useState(false);
 
   const [scoreInputs, setScoreInputs] = useState<Record<string, string>>({});
@@ -115,6 +120,11 @@ export default function AdminDeskClient({
   const [paConfidence, setPaConfidence] = useState("85");
   const [paNote, setPaNote] = useState("");
 
+  // Admin Messages state
+  const [adminMessages, setAdminMessages] =
+    useState<AdminChatMessage[]>(initialAdminMessages);
+  const [replyInputs, setReplyInputs] = useState<Record<string, string>>({});
+
   // Publish form state
   const [pubDate, setPubDate] = useState("2026-12-18");
   const [pubDayLabel, setPubDayLabel] = useState("FRIDAY");
@@ -127,12 +137,63 @@ export default function AdminDeskClient({
     useState<[DraftPick, DraftPick, DraftPick]>(EMPTY_PICKS);
 
   async function loadPayAfterAdminData() {
-    const res = await fetch("/api/pay-after");
-    if (!res.ok) return;
-    const data = await res.json();
-    setPayAfterMatches(data.matches ?? []);
-    setPayAfterPayments(data.payments ?? []);
-    setPayAfterUsers(data.users ?? []);
+    const [paRes, chatRes] = await Promise.all([
+      fetch("/api/pay-after"),
+      fetch("/api/chat"),
+    ]);
+    if (paRes.ok) {
+      const data = await paRes.json();
+      setPayAfterMatches(data.matches ?? []);
+      setPayAfterPayments(data.payments ?? []);
+      setPayAfterUsers(data.users ?? []);
+    }
+    if (chatRes.ok) {
+      const chatData = await chatRes.json();
+      setAdminMessages(chatData.messages ?? []);
+    }
+  }
+
+  async function handleReplyMessage(messageId: string) {
+    const replyText = (replyInputs[messageId] ?? "").trim();
+    if (!replyText) return;
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch(`/api/chat/${encodeURIComponent(messageId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adminReply: replyText }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to send reply.");
+        return;
+      }
+      setAdminMessages(data.messages ?? []);
+      setReplyInputs((prev) => ({ ...prev, [messageId]: "" }));
+      setFeedback("Reply sent to user.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMarkMessageRead(messageId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/chat/${encodeURIComponent(messageId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markRead: true }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAdminMessages(data.messages ?? []);
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleDemoAnalystSignIn() {
@@ -435,6 +496,16 @@ export default function AdminDeskClient({
                   }}
                 >
                   Pay After Matches
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === "messages" ? "active" : ""}
+                  onClick={() => {
+                    setActiveTab("messages");
+                    void loadPayAfterAdminData();
+                  }}
+                >
+                  Messages ({adminMessages.filter((m) => m.status === "unread").length})
                 </button>
               </div>
               <span className="status">
@@ -1092,6 +1163,148 @@ export default function AdminDeskClient({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {activeTab === "messages" && (
+              <div className="panelBox" style={{ marginTop: 18 }}>
+                <div className="panelTitle">
+                  <span>USER SUPPORT &amp; M-PESA MESSAGES</span>
+                  <small>{adminMessages.length} TOTAL</small>
+                </div>
+
+                {adminMessages.length === 0 ? (
+                  <p className="muted" style={{ fontSize: 12 }}>
+                    No messages from users yet. Messages sent via{" "}
+                    <Link href="/chat" style={{ color: "var(--gold)" }}>
+                      /chat
+                    </Link>{" "}
+                    will appear here.
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                    {adminMessages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        style={{
+                          padding: 14,
+                          background: "#0e110f",
+                          border: "1px solid #242924",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 10,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div>
+                            <strong style={{ fontSize: 13 }}>{msg.senderName}</strong>{" "}
+                            <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                              ({msg.senderEmail})
+                            </span>
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: "var(--gold)",
+                                marginTop: 3,
+                              }}
+                            >
+                              {msg.subject}
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <span
+                              className={`outcomeBadge ${
+                                msg.status === "replied"
+                                  ? "outcome-won"
+                                  : msg.status === "read"
+                                    ? "outcome-void"
+                                    : "outcome-pending"
+                              }`}
+                            >
+                              {msg.status}
+                            </span>
+                            {msg.status === "unread" && (
+                              <button
+                                type="button"
+                                className="ghostBtn"
+                                disabled={busy}
+                                onClick={() => handleMarkMessageRead(msg.id)}
+                              >
+                                Mark Read
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <p
+                          style={{
+                            fontSize: 12,
+                            lineHeight: 1.6,
+                            marginTop: 10,
+                            color: "var(--ink)",
+                          }}
+                        >
+                          {msg.message}
+                        </p>
+                        <div style={{ fontSize: 10, color: "var(--muted)" }}>
+                          Received {new Date(msg.createdAt).toLocaleString()}
+                        </div>
+
+                        {msg.adminReply && (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: 10,
+                              background: "rgba(100, 184, 130, 0.08)",
+                              border: "1px solid rgba(100, 184, 130, 0.35)",
+                              fontSize: 12,
+                            }}
+                          >
+                            <strong style={{ color: "var(--win)", fontSize: 10 }}>
+                              YOUR REPLY:
+                            </strong>{" "}
+                            {msg.adminReply}
+                          </div>
+                        )}
+
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 8,
+                            marginTop: 10,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <input
+                            className="input"
+                            style={{ flex: 1, minWidth: 220 }}
+                            placeholder="Write a reply to this user..."
+                            value={replyInputs[msg.id] ?? ""}
+                            onChange={(e) =>
+                              setReplyInputs((prev) => ({
+                                ...prev,
+                                [msg.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="goldbtn"
+                            disabled={busy || !(replyInputs[msg.id] ?? "").trim()}
+                            onClick={() => handleReplyMessage(msg.id)}
+                          >
+                            Send Reply <span>↗</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

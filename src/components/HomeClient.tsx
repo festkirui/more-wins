@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import AnalysisModal from "./AnalysisModal";
 import ApproachSection from "./ApproachSection";
 import AuthModal from "./AuthModal";
@@ -222,6 +223,50 @@ export default function HomeClient({
             <strong style={{ color: "var(--gold)" }}>DISCIPLINE20</strong> at
             checkout for 20% off any tier.
           </p>
+
+          <div
+            style={{
+              marginTop: 22,
+              padding: "16px 20px",
+              background: "#0f120f",
+              border: "1px solid var(--line)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <div className="eyebrow">DIRECT SUPPORT &amp; M-PESA CONFIRMATION</div>
+              <div style={{ fontSize: 13, color: "var(--ink)", marginTop: 4 }}>
+                Need help, Pay After access, or M-Pesa confirmation (+254729270116)?
+                Message the admin on site chat or directly on Telegram{" "}
+                <a
+                  href="https://t.me/surematches006"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--gold)", fontWeight: 700 }}
+                >
+                  @surematches006
+                </a>
+                .
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <a
+                href="https://t.me/surematches006"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="login"
+              >
+                Telegram @surematches006 ↗
+              </a>
+              <Link href="/chat" className="goldbtn">
+                Contact Admin Chat <span>↗</span>
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 

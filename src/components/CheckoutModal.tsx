@@ -55,6 +55,8 @@ export default function CheckoutModal({
   onActivated,
 }: CheckoutModalProps) {
   const [selectedPlan, setSelectedPlan] = useState<PaidTier>(planId ?? "weekly");
+  const [paymentType, setPaymentType] = useState<"mpesa" | "card">("mpesa");
+  const [mpesaRef, setMpesaRef] = useState("");
   const [promoCode, setPromoCode] = useState("");
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
@@ -82,7 +84,10 @@ export default function CheckoutModal({
         body: JSON.stringify({
           planId: activePlanId,
           promoCode: promoCode.trim(),
-          paymentMethod: `Card •••• ${cardLast4.slice(-4) || "4242"}`,
+          paymentMethod:
+            paymentType === "mpesa"
+              ? `M-Pesa Safaricom (+254729270116)${mpesaRef.trim() ? ` · ${mpesaRef.trim()}` : ""}`
+              : `Card •••• ${cardLast4.slice(-4) || "4242"}`,
           guestName: user ? undefined : guestName,
           guestEmail: user ? undefined : guestEmail,
         }),
@@ -194,28 +199,142 @@ export default function CheckoutModal({
             </div>
           )}
 
-          <div className="formRow">
-            <div className="field">
-              <label>Card Number (Test Mode)</label>
-              <input
-                className="input"
-                type="text"
-                defaultValue="4242 •••• •••• 4242"
-                onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, "") || "4242")}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>Promo Code (Optional)</label>
-              <input
-                className="input"
-                type="text"
-                placeholder="DISCIPLINE20"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-              />
+          <div className="field" style={{ marginTop: 14 }}>
+            <label>Payment Method</label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setPaymentType("mpesa")}
+                style={{
+                  padding: "10px 12px",
+                  textAlign: "left",
+                  border:
+                    paymentType === "mpesa"
+                      ? "1px solid var(--gold)"
+                      : "1px solid var(--line)",
+                  background:
+                    paymentType === "mpesa"
+                      ? "rgba(214, 173, 97, 0.1)"
+                      : "#0f120f",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "var(--gold)" }}>
+                  M-Pesa Safaricom
+                </div>
+                <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                  +254729270116
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentType("card")}
+                style={{
+                  padding: "10px 12px",
+                  textAlign: "left",
+                  border:
+                    paymentType === "card"
+                      ? "1px solid var(--gold)"
+                      : "1px solid var(--line)",
+                  background:
+                    paymentType === "card"
+                      ? "rgba(214, 173, 97, 0.1)"
+                      : "#0f120f",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700 }}>Card (Test Mode)</div>
+                <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                  Visa / Mastercard
+                </div>
+              </button>
             </div>
           </div>
+
+          {paymentType === "mpesa" ? (
+            <>
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: "12px 14px",
+                  background: "rgba(214, 173, 97, 0.08)",
+                  border: "1px solid rgba(214, 173, 97, 0.45)",
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "var(--gold)" }}>
+                  ⚠ Caution: Wait for Confirmation After Payment
+                </div>
+                <div style={{ color: "#d5d9d1", marginTop: 4 }}>
+                  Send <strong>${finalTotal}</strong> via{" "}
+                  <strong>M-Pesa Safaricom</strong> to{" "}
+                  <strong style={{ color: "var(--gold)" }}>+254729270116</strong>.
+                  Please wait for payment confirmation after sending your M-Pesa
+                  transfer before assuming final verification. Direct admin contact on
+                  Telegram:{" "}
+                  <a
+                    href="https://t.me/surematches006"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--gold)", fontWeight: 700 }}
+                  >
+                    @surematches006
+                  </a>
+                  .
+                </div>
+              </div>
+              <div className="formRow">
+                <div className="field">
+                  <label>M-Pesa Phone / Transaction Code (Optional)</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="e.g. +2547... or QK84..."
+                    value={mpesaRef}
+                    onChange={(e) => setMpesaRef(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Promo Code (Optional)</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="DISCIPLINE20"
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value)}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="formRow">
+              <div className="field">
+                <label>Card Number (Test Mode)</label>
+                <input
+                  className="input"
+                  type="text"
+                  defaultValue="4242 •••• •••• 4242"
+                  onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, "") || "4242")}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Promo Code (Optional)</label>
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="DISCIPLINE20"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
 
           <div
             style={{

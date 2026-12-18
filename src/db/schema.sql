@@ -124,3 +124,19 @@ CREATE TABLE IF NOT EXISTS pay_after_payments (
 
 CREATE INDEX IF NOT EXISTS idx_pay_after_payments_user
   ON pay_after_payments (user_id, paid_at DESC);
+
+CREATE TABLE IF NOT EXISTS admin_messages (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  sender_name TEXT NOT NULL,
+  sender_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unread',
+  admin_reply TEXT,
+  replied_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_messages_created
+  ON admin_messages (created_at DESC);
