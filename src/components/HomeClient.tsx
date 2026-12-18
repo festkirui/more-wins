@@ -49,7 +49,7 @@ const PLANS: Array<{
   {
     id: "weekly",
     name: "Weekly Access",
-    price: "$10",
+    price: "$20",
     period: "/ week",
     desc: "Stay informed throughout the football week.",
     features: [
@@ -63,7 +63,7 @@ const PLANS: Array<{
   {
     id: "monthly",
     name: "Monthly Access",
-    price: "$30",
+    price: "$50",
     period: "/ month",
     desc: "For fans who value a consistent routine.",
     features: [

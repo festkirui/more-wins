@@ -21,7 +21,7 @@ const PLAN_DETAILS: Record<
   },
   weekly: {
     name: "Weekly Access",
-    price: 10,
+    price: 20,
     period: "/ week",
     perks: [
       "Everything in Daily Pass",
@@ -31,7 +31,7 @@ const PLAN_DETAILS: Record<
   },
   monthly: {
     name: "Monthly Access",
-    price: 30,
+    price: 50,
     period: "/ month",
     perks: [
       "Everything in Weekly Access",

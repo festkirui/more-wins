@@ -8,8 +8,8 @@ const PLAN_PRICES: Record<
   { name: string; price: number; days: number }
 > = {
   daily: { name: "Daily Pass", price: 5, days: 1 },
-  weekly: { name: "Weekly Access", price: 10, days: 7 },
-  monthly: { name: "Monthly Access", price: 30, days: 30 },
+  weekly: { name: "Weekly Access", price: 20, days: 7 },
+  monthly: { name: "Monthly Access", price: 50, days: 30 },
 };
 
 export async function POST(req: NextRequest) {
