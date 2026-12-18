@@ -55,8 +55,9 @@ export default function CheckoutModal({
   onActivated,
 }: CheckoutModalProps) {
   const [selectedPlan, setSelectedPlan] = useState<PaidTier>(planId ?? "weekly");
-  const [paymentType, setPaymentType] = useState<"mpesa" | "card">("mpesa");
+  const [paymentType, setPaymentType] = useState<"mpesa" | "binance" | "card">("mpesa");
   const [mpesaRef, setMpesaRef] = useState("");
+  const [binanceRef, setBinanceRef] = useState("");
   const [promoCode, setPromoCode] = useState("");
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
@@ -87,7 +88,9 @@ export default function CheckoutModal({
           paymentMethod:
             paymentType === "mpesa"
               ? `M-Pesa Safaricom (+254729270116)${mpesaRef.trim() ? ` · ${mpesaRef.trim()}` : ""}`
-              : `Card •••• ${cardLast4.slice(-4) || "4242"}`,
+              : paymentType === "binance"
+                ? `Crypto Binance Transfer (ID: 94780808)${binanceRef.trim() ? ` · ${binanceRef.trim()}` : ""}`
+                : `Card •••• ${cardLast4.slice(-4) || "4242"}`,
           guestName: user ? undefined : guestName,
           guestEmail: user ? undefined : guestEmail,
         }),
@@ -201,7 +204,7 @@ export default function CheckoutModal({
 
           <div className="field" style={{ marginTop: 14 }}>
             <label>Payment Method</label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
               <button
                 type="button"
                 onClick={() => setPaymentType("mpesa")}
@@ -226,6 +229,32 @@ export default function CheckoutModal({
                 </div>
                 <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
                   +254729270116
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentType("binance")}
+                style={{
+                  padding: "10px 12px",
+                  textAlign: "left",
+                  border:
+                    paymentType === "binance"
+                      ? "1px solid var(--gold)"
+                      : "1px solid var(--line)",
+                  background:
+                    paymentType === "binance"
+                      ? "rgba(214, 173, 97, 0.1)"
+                      : "#0f120f",
+                  color: "var(--ink)",
+                  cursor: "pointer",
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "var(--gold)" }}>
+                  Crypto (Binance)
+                </div>
+                <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                  ID: 94780808
                 </div>
               </button>
               <button
@@ -297,6 +326,62 @@ export default function CheckoutModal({
                     placeholder="e.g. +2547... or QK84..."
                     value={mpesaRef}
                     onChange={(e) => setMpesaRef(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Promo Code (Optional)</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="DISCIPLINE20"
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value)}
+                  />
+                </div>
+              </div>
+            </>
+          ) : paymentType === "binance" ? (
+            <>
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: "12px 14px",
+                  background: "rgba(214, 173, 97, 0.08)",
+                  border: "1px solid rgba(214, 173, 97, 0.45)",
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: "var(--gold)" }}>
+                  ⚠ Caution: Wait for Confirmation After Payment
+                </div>
+                <div style={{ color: "#d5d9d1", marginTop: 4 }}>
+                  Send <strong>${finalTotal}</strong> via{" "}
+                  <strong>Binance Transfer</strong> to Binance ID:{" "}
+                  <strong style={{ color: "var(--gold)" }}>94780808</strong>.
+                  Please wait for payment confirmation after sending your crypto
+                  transfer before assuming final verification. Direct admin contact on
+                  Telegram:{" "}
+                  <a
+                    href="https://t.me/surematches006"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--gold)", fontWeight: 700 }}
+                  >
+                    @surematches006
+                  </a>
+                  .
+                </div>
+              </div>
+              <div className="formRow">
+                <div className="field">
+                  <label>Binance Order / Sender ID (Optional)</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="e.g. Binance Order ID or TxID"
+                    value={binanceRef}
+                    onChange={(e) => setBinanceRef(e.target.value)}
                   />
                 </div>
                 <div className="field">

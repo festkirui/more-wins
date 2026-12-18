@@ -352,9 +352,9 @@ export default function PayAfterClient({
                               }}
                             >
                               <strong style={{ color: "var(--gold)" }}>
-                                ⚠ M-Pesa Safaricom: +254729270116
+                                ⚠ M-Pesa Safaricom: +254729270116 • Crypto (Binance ID): 94780808
                               </strong>{" "}
-                              — Send <strong>${m.fee.toFixed(2)}</strong> via M-Pesa
+                              — Send <strong>${m.fee.toFixed(2)}</strong> via M-Pesa or Binance Transfer
                               and <strong>wait for confirmation after payment</strong>.
                             </div>
                             <div

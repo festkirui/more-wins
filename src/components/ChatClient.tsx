@@ -133,11 +133,11 @@ export default function ChatClient({
               }}
             >
               <strong style={{ color: "var(--gold)" }}>
-                M-Pesa Safaricom: +254729270116
+                M-Pesa Safaricom: +254729270116 • Crypto (Binance ID): 94780808
               </strong>
               <div style={{ color: "#d5d9d1", marginTop: 3 }}>
-                Paid via M-Pesa? Share your transaction code and wait for admin
-                confirmation.
+                Paid via M-Pesa or Binance Transfer? Share your transaction code /
+                order ID and wait for admin confirmation.
               </div>
             </div>
 
@@ -180,6 +180,9 @@ export default function ChatClient({
               >
                 <option value="M-Pesa Payment Confirmation">
                   M-Pesa Payment Confirmation (+254729270116)
+                </option>
+                <option value="Crypto Binance Transfer Confirmation">
+                  Crypto Binance Transfer Confirmation (ID: 94780808)
                 </option>
                 <option value="Request Pay After Matches Access">
                   Request Pay After Matches Access
