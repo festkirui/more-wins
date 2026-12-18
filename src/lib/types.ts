@@ -187,6 +187,29 @@ export interface AdminChatMessage {
   createdAt: string;
 }
 
+export interface SiteSettings {
+  dailyPrice: number;
+  weeklyPrice: number;
+  monthlyPrice: number;
+  mpesaNumber: string;
+  binanceId: string;
+  telegramHandle: string;
+  paymentCaution: string;
+}
+
+export interface AdminUserDetail {
+  id: string;
+  name: string;
+  email: string;
+  role: "member" | "analyst";
+  tier: MembershipTier;
+  tierExpiresAt?: string;
+  payAfterAccess: boolean;
+  invoices: InvoiceRecord[];
+  trackedBetsCount: number;
+  createdAt: string;
+}
+
 export interface AppDatabase {
   todayDate: string;
   editions: DailyEdition[];
@@ -194,4 +217,5 @@ export interface AppDatabase {
   payAfterMatches?: PayAfterMatch[];
   payAfterPayments?: PayAfterPayment[];
   adminMessages?: AdminChatMessage[];
+  siteSettings?: SiteSettings;
 }

@@ -1,14 +1,15 @@
 import HomeClient from "@/components/HomeClient";
 import { getSessionUser } from "@/lib/auth";
-import { getCatalogSnapshot } from "@/lib/store";
+import { getCatalogSnapshot, getSiteSettings } from "@/lib/store";
 import { computePerformance } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [catalog, user] = await Promise.all([
+  const [catalog, user, siteSettings] = await Promise.all([
     getCatalogSnapshot(),
     getSessionUser(),
+    getSiteSettings(),
   ]);
   const performance = computePerformance(catalog.editions);
 
@@ -18,6 +19,7 @@ export default async function HomePage() {
       initialEditions={catalog.editions}
       initialPerformance={performance}
       initialUser={user}
+      siteSettings={siteSettings}
     />
   );
 }

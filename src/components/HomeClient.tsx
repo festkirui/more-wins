@@ -15,13 +15,16 @@ import type {
   MatchPick,
   PerformanceSummary,
   PublicUser,
+  SiteSettings,
 } from "@/lib/types";
+import { DEFAULT_SITE_SETTINGS } from "@/lib/seed";
 
 interface HomeClientProps {
   todayDate: string;
   initialEditions: DailyEdition[];
   initialPerformance: PerformanceSummary;
   initialUser: PublicUser | null;
+  siteSettings?: SiteSettings;
 }
 
 const PLANS: Array<{
@@ -81,6 +84,7 @@ export default function HomeClient({
   initialEditions,
   initialPerformance,
   initialUser,
+  siteSettings = DEFAULT_SITE_SETTINGS,
 }: HomeClientProps) {
   const [user, setUser] = useState<PublicUser | null>(initialUser);
   const [authOpen, setAuthOpen] = useState(false);
@@ -197,7 +201,13 @@ export default function HomeClient({
                 {plan.popular && <div className="popular">MOST POPULAR</div>}
                 <small>{plan.name.toUpperCase()}</small>
                 <div className="price">
-                  {plan.price}
+                  {`$${
+                    plan.id === "daily"
+                      ? siteSettings.dailyPrice
+                      : plan.id === "weekly"
+                        ? siteSettings.weeklyPrice
+                        : siteSettings.monthlyPrice
+                  }`}
                   <span>{plan.period}</span>
                 </div>
                 <p>{plan.desc}</p>
@@ -281,6 +291,7 @@ export default function HomeClient({
       <CheckoutModal
         planId={checkoutPlan}
         user={user}
+        siteSettings={siteSettings}
         onClose={() => setCheckoutPlan(null)}
         onActivated={(updatedUser) => setUser(updatedUser)}
       />

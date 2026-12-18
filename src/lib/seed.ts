@@ -1,5 +1,16 @@
 import crypto from "crypto";
-import type { AppDatabase, DailyEdition, MemberUser, PayAfterMatch } from "./types";
+import type { AppDatabase, DailyEdition, MemberUser, PayAfterMatch, SiteSettings } from "./types";
+
+export const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  dailyPrice: 5,
+  weeklyPrice: 20,
+  monthlyPrice: 50,
+  mpesaNumber: "+254729270116",
+  binanceId: "94780808",
+  telegramHandle: "@surematches006",
+  paymentCaution:
+    "Wait for confirmation after payment before assuming final verification.",
+};
 
 export function hashPassword(password: string): string {
   return crypto.createHash("sha256").update(`mw_salt_${password}`).digest("hex");
@@ -752,5 +763,6 @@ export function createInitialDatabase(): AppDatabase {
     payAfterMatches: structuredClone(INITIAL_PAY_AFTER_MATCHES),
     payAfterPayments: [],
     adminMessages: [],
+    siteSettings: { ...DEFAULT_SITE_SETTINGS },
   };
 }

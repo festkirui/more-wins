@@ -1,19 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser, setSessionCookie } from "@/lib/auth";
-import { cancelMembership, checkoutMembership } from "@/lib/store";
+import {
+  cancelMembership,
+  checkoutMembership,
+  getSiteSettings,
+} from "@/lib/store";
 import type { MembershipTier } from "@/lib/types";
 
-const PLAN_PRICES: Record<
-  Exclude<MembershipTier, "none">,
-  { name: string; price: number; days: number }
-> = {
-  daily: { name: "Daily Pass", price: 5, days: 1 },
-  weekly: { name: "Weekly Access", price: 20, days: 7 },
-  monthly: { name: "Monthly Access", price: 50, days: 30 },
-};
-
 export async function POST(req: NextRequest) {
-  const sessionUser = await getSessionUser();
+  const [sessionUser, siteSettings] = await Promise.all([
+    getSessionUser(),
+    getSiteSettings(),
+  ]);
+  const PLAN_PRICES: Record<
+    Exclude<MembershipTier, "none">,
+    { name: string; price: number; days: number }
+  > = {
+    daily: { name: "Daily Pass", price: siteSettings.dailyPrice, days: 1 },
+    weekly: { name: "Weekly Access", price: siteSettings.weeklyPrice, days: 7 },
+    monthly: { name: "Monthly Access", price: siteSettings.monthlyPrice, days: 30 },
+  };
   const body = (await req.json()) as {
     planId: Exclude<MembershipTier, "none">;
     promoCode?: string;

@@ -7,12 +7,15 @@ import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
 import type {
   AdminChatMessage,
+  AdminUserDetail,
   DailyEdition,
+  MembershipTier,
   PayAfterMatch,
   PayAfterPayment,
   PayAfterUserSummary,
   PickOutcome,
   PublicUser,
+  SiteSettings,
 } from "@/lib/types";
 
 interface AdminDeskClientProps {
@@ -23,6 +26,8 @@ interface AdminDeskClientProps {
   initialPayAfterPayments: PayAfterPayment[];
   initialPayAfterUsers: PayAfterUserSummary[];
   initialAdminMessages: AdminChatMessage[];
+  initialAdminUsers: AdminUserDetail[];
+  initialSiteSettings: SiteSettings;
 }
 
 interface DraftPick {
@@ -85,13 +90,15 @@ export default function AdminDeskClient({
   initialPayAfterPayments,
   initialPayAfterUsers,
   initialAdminMessages,
+  initialAdminUsers,
+  initialSiteSettings,
 }: AdminDeskClientProps) {
   const [user, setUser] = useState<PublicUser | null>(initialUser);
   const [editions, setEditions] = useState<DailyEdition[]>(initialEditions);
   const [todayDate, setTodayDate] = useState(initialTodayDate);
   const [activeTab, setActiveTab] = useState<
-    "settle" | "publish" | "pay-after" | "messages"
-  >("settle");
+    "overview" | "settle" | "publish" | "pay-after" | "users" | "messages" | "settings"
+  >("overview");
   const [authOpen, setAuthOpen] = useState(false);
 
   const [scoreInputs, setScoreInputs] = useState<Record<string, string>>({});
@@ -125,6 +132,13 @@ export default function AdminDeskClient({
     useState<AdminChatMessage[]>(initialAdminMessages);
   const [replyInputs, setReplyInputs] = useState<Record<string, string>>({});
 
+  // Admin Users & Site Settings state
+  const [adminUsers, setAdminUsers] = useState<AdminUserDetail[]>(initialAdminUsers);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [settingsForm, setSettingsForm] =
+    useState<SiteSettings>(initialSiteSettings);
+  const [settingsTodayDate, setSettingsTodayDate] = useState(initialTodayDate);
+
   // Publish form state
   const [pubDate, setPubDate] = useState("2026-12-18");
   const [pubDayLabel, setPubDayLabel] = useState("FRIDAY");
@@ -137,9 +151,11 @@ export default function AdminDeskClient({
     useState<[DraftPick, DraftPick, DraftPick]>(EMPTY_PICKS);
 
   async function loadPayAfterAdminData() {
-    const [paRes, chatRes] = await Promise.all([
+    const [paRes, chatRes, usersRes, settingsRes] = await Promise.all([
       fetch("/api/pay-after"),
       fetch("/api/chat"),
+      fetch("/api/admin/users"),
+      fetch("/api/admin/settings"),
     ]);
     if (paRes.ok) {
       const data = await paRes.json();
@@ -150,6 +166,90 @@ export default function AdminDeskClient({
     if (chatRes.ok) {
       const chatData = await chatRes.json();
       setAdminMessages(chatData.messages ?? []);
+    }
+    if (usersRes.ok) {
+      const uData = await usersRes.json();
+      setAdminUsers(uData.users ?? []);
+    }
+    if (settingsRes.ok) {
+      const sData = await settingsRes.json();
+      if (sData.siteSettings) setSettingsForm(sData.siteSettings);
+      if (sData.todayDate) {
+        setTodayDate(sData.todayDate);
+        setSettingsTodayDate(sData.todayDate);
+      }
+    }
+  }
+
+  async function handleAdminLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+  }
+
+  async function handleUpdateUserMembership(
+    targetUserId: string,
+    updates: {
+      tier?: MembershipTier;
+      payAfterAccess?: boolean;
+      role?: "member" | "analyst";
+    }
+  ) {
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: targetUserId, ...updates }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to update user.");
+        return;
+      }
+      setAdminUsers(data.users ?? []);
+      if (typeof updates.payAfterAccess === "boolean") {
+        setPayAfterUsers((prev) =>
+          prev.map((u) =>
+            u.id === targetUserId
+              ? { ...u, payAfterAccess: updates.payAfterAccess! }
+              : u
+          )
+        );
+      }
+      setFeedback(
+        `Updated user ${data.updatedUser?.email ?? targetUserId} successfully.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveSiteSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          siteSettings: settingsForm,
+          todayDate: settingsTodayDate,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to save site settings.");
+        return;
+      }
+      setSettingsForm(data.siteSettings);
+      setTodayDate(data.todayDate);
+      setFeedback("Site-wide pricing, payment details, and active edition saved.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -421,18 +521,59 @@ export default function AdminDeskClient({
 
   return (
     <main>
-      <SiteHeader user={user} onOpenAuth={() => setAuthOpen(true)} />
+      {isAnalyst ? (
+        <>
+          <div className="topline">
+            <span>
+              <i className="pulse" /> INDEPENDENT ADMIN CONTROL CENTER
+            </span>
+            <span className="topright">
+              SIGNED IN AS {user?.email.toUpperCase()} <b>✦</b>
+            </span>
+          </div>
+          <nav className="nav wrap">
+            <Link className="brand" href="/admin">
+              <span className="brandmark">MW</span>
+              <span>
+                MORE WINS ADMIN
+                <small>FULL SITE MANAGEMENT</small>
+              </span>
+            </Link>
+            <div className="links show" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <Link href="/" target="_blank">
+                Open Public Site ↗
+              </Link>
+              <Link href="/pay-after" target="_blank">
+                Pay After Page ↗
+              </Link>
+              <Link href="/chat" target="_blank">
+                Chat Page ↗
+              </Link>
+              <button
+                type="button"
+                className="ghostBtn"
+                onClick={handleAdminLogout}
+              >
+                Sign Out
+              </button>
+            </div>
+          </nav>
+        </>
+      ) : (
+        <SiteHeader user={user} onOpenAuth={() => setAuthOpen(true)} />
+      )}
 
       <section className="wrap subpageWrap">
         <div className="sectionHead">
           <div>
-            <div className="eyebrow">ANALYST PUBLISHING STUDIO</div>
+            <div className="eyebrow">INDEPENDENT ADMIN PANEL</div>
             <h2>
-              Analyst <em>Desk.</em>
+              Site <em>Command Center.</em>
             </h2>
             <p className="muted">
-              Publish Daily Three editions, enter final match scores, and settle
-              outcomes to update live track-record metrics across the platform.
+              Manage Daily Three editions, Pay After Matches, user memberships &amp;
+              confirmations, support messages, and site-wide pricing &amp; payment
+              settings from one page.
             </p>
           </div>
           <Link href="/#picks" className="login">
@@ -472,20 +613,30 @@ export default function AdminDeskClient({
         ) : (
           <div style={{ marginTop: 28 }}>
             <div className="pickToolbar" style={{ marginTop: 0 }}>
-              <div className="tabs">
+              <div className="tabs" style={{ flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={activeTab === "overview" ? "active" : ""}
+                  onClick={() => {
+                    setActiveTab("overview");
+                    void loadPayAfterAdminData();
+                  }}
+                >
+                  Overview
+                </button>
                 <button
                   type="button"
                   className={activeTab === "settle" ? "active" : ""}
                   onClick={() => setActiveTab("settle")}
                 >
-                  Settle &amp; Audit Editions
+                  Settle Editions
                 </button>
                 <button
                   type="button"
                   className={activeTab === "publish" ? "active" : ""}
                   onClick={() => setActiveTab("publish")}
                 >
-                  Publish New Daily Three
+                  Publish Daily Three
                 </button>
                 <button
                   type="button"
@@ -499,6 +650,16 @@ export default function AdminDeskClient({
                 </button>
                 <button
                   type="button"
+                  className={activeTab === "users" ? "active" : ""}
+                  onClick={() => {
+                    setActiveTab("users");
+                    void loadPayAfterAdminData();
+                  }}
+                >
+                  Users &amp; Plans ({adminUsers.length})
+                </button>
+                <button
+                  type="button"
                   className={activeTab === "messages" ? "active" : ""}
                   onClick={() => {
                     setActiveTab("messages");
@@ -506,6 +667,16 @@ export default function AdminDeskClient({
                   }}
                 >
                   Messages ({adminMessages.filter((m) => m.status === "unread").length})
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === "settings" ? "active" : ""}
+                  onClick={() => {
+                    setActiveTab("settings");
+                    void loadPayAfterAdminData();
+                  }}
+                >
+                  Site Settings
                 </button>
               </div>
               <span className="status">
@@ -515,6 +686,79 @@ export default function AdminDeskClient({
 
             {error && <div className="errorBox">{error}</div>}
             {feedback && <div className="successBox">{feedback}</div>}
+
+            {activeTab === "overview" && (
+              <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 18 }}>
+                <div className="kpiRow">
+                  <div className="kpiBox">
+                    <div className="kpiLabel">REGISTERED USERS</div>
+                    <div className="kpiVal">{adminUsers.length}</div>
+                  </div>
+                  <div className="kpiBox">
+                    <div className="kpiLabel">PAID MEMBERSHIPS</div>
+                    <div className="kpiVal" style={{ color: "var(--win)" }}>
+                      {adminUsers.filter((u) => u.tier !== "none").length}
+                    </div>
+                  </div>
+                  <div className="kpiBox">
+                    <div className="kpiLabel">PAY-AFTER OPEN</div>
+                    <div className="kpiVal" style={{ color: "var(--gold)" }}>
+                      {adminUsers.filter((u) => u.payAfterAccess).length}
+                    </div>
+                  </div>
+                  <div className="kpiBox">
+                    <div className="kpiLabel">UNREAD MESSAGES</div>
+                    <div className="kpiVal" style={{ color: "var(--gold)" }}>
+                      {adminMessages.filter((m) => m.status === "unread").length}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panelBox">
+                  <div className="panelTitle">
+                    <span>QUICK SITE CONTROLS</span>
+                    <small>MANAGE EVERYTHING FROM ONE PLACE</small>
+                  </div>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="goldbtn"
+                      onClick={() => setActiveTab("users")}
+                    >
+                      Confirm Payments &amp; Activate Users <span>↗</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="login"
+                      onClick={() => setActiveTab("pay-after")}
+                    >
+                      Manage Pay After Matches ↗
+                    </button>
+                    <button
+                      type="button"
+                      className="login"
+                      onClick={() => setActiveTab("messages")}
+                    >
+                      View User Messages ↗
+                    </button>
+                    <button
+                      type="button"
+                      className="login"
+                      onClick={() => setActiveTab("publish")}
+                    >
+                      Publish Daily Three ↗
+                    </button>
+                    <button
+                      type="button"
+                      className="login"
+                      onClick={() => setActiveTab("settings")}
+                    >
+                      Edit Prices &amp; Payment Info ↗
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {activeTab === "settle" && (
               <div className="archiveList">
@@ -1306,6 +1550,282 @@ export default function AdminDeskClient({
                   </div>
                 )}
               </div>
+            )}
+
+            {activeTab === "users" && (
+              <div className="panelBox" style={{ marginTop: 18 }}>
+                <div className="panelTitle">
+                  <span>USER ACCOUNTS, MEMBERSHIPS &amp; PAYMENT ACTIVATION</span>
+                  <small>{adminUsers.length} USERS</small>
+                </div>
+                <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+                  Activate or upgrade a user&apos;s plan after confirming M-Pesa (
+                  {settingsForm.mpesaNumber}) or Binance ({settingsForm.binanceId})
+                  payment, or toggle Pay After Matches access.
+                </p>
+
+                <div className="field" style={{ maxWidth: 360, marginBottom: 14 }}>
+                  <input
+                    className="input"
+                    placeholder="Search users by name or email..."
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {adminUsers
+                    .filter((u) => {
+                      const q = memberSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        u.name.toLowerCase().includes(q) ||
+                        u.email.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((u) => (
+                      <div
+                        key={u.id}
+                        style={{
+                          padding: 14,
+                          background: "#0e110f",
+                          border: "1px solid #242924",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 12,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 13 }}>
+                              {u.name}{" "}
+                              <span
+                                className={`outcomeBadge ${
+                                  u.tier !== "none" ? "outcome-won" : "outcome-void"
+                                }`}
+                                style={{ marginLeft: 8 }}
+                              >
+                                {u.tier.toUpperCase()}
+                              </span>
+                              <span
+                                className={`outcomeBadge ${
+                                  u.payAfterAccess ? "outcome-won" : "outcome-void"
+                                }`}
+                                style={{ marginLeft: 6 }}
+                              >
+                                {u.payAfterAccess ? "PAY-AFTER OPEN" : "PAY-AFTER LOCKED"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                              {u.email} • Role: {u.role.toUpperCase()} • Invoices:{" "}
+                              {u.invoices.length} • Tracked Bets: {u.trackedBetsCount}
+                              {u.tierExpiresAt
+                                ? ` • Expires ${u.tierExpiresAt.slice(0, 10)}`
+                                : ""}
+                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {(["none", "daily", "weekly", "monthly"] as MembershipTier[]).map(
+                              (t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  className={`ghostBtn ${u.tier === t ? "active" : ""}`}
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleUpdateUserMembership(u.id, { tier: t })
+                                  }
+                                >
+                                  {t === "none" ? "FREE" : t.toUpperCase()}
+                                </button>
+                              )
+                            )}
+                            <button
+                              type="button"
+                              className={u.payAfterAccess ? "ghostBtn" : "goldbtn"}
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateUserMembership(u.id, {
+                                  payAfterAccess: !u.payAfterAccess,
+                                })
+                              }
+                            >
+                              {u.payAfterAccess ? "Revoke Pay-After" : "Open Pay-After"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {u.invoices.length > 0 && (
+                          <div style={{ marginTop: 10, fontSize: 11, color: "var(--muted)" }}>
+                            Latest payment:{" "}
+                            <strong style={{ color: "var(--ink)" }}>
+                              {u.invoices[0].planName} (${u.invoices[0].amount})
+                            </strong>{" "}
+                            via {u.invoices[0].paymentMethod} on{" "}
+                            {u.invoices[0].date.slice(0, 10)}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "settings" && (
+              <form
+                onSubmit={handleSaveSiteSettings}
+                className="panelBox"
+                style={{ marginTop: 18 }}
+              >
+                <div className="panelTitle">
+                  <span>SITE-WIDE PRICING, PAYMENTS &amp; EDITION SETTINGS</span>
+                  <small>LIVE CONFIGURATION</small>
+                </div>
+
+                <div className="formRow">
+                  <div className="field">
+                    <label>Active Today Edition Date</label>
+                    <select
+                      className="input"
+                      value={settingsTodayDate}
+                      onChange={(e) => setSettingsTodayDate(e.target.value)}
+                    >
+                      {editions.map((ed) => (
+                        <option key={ed.date} value={ed.date}>
+                          {ed.date} — {ed.dayLabel} ({ed.dateShort})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Daily Pass Price ($)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={settingsForm.dailyPrice}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          dailyPrice: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Weekly Access Price ($)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={settingsForm.weeklyPrice}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          weeklyPrice: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Monthly Access Price ($)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={settingsForm.monthlyPrice}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          monthlyPrice: Number(e.target.value),
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="formRow">
+                  <div className="field">
+                    <label>M-Pesa Safaricom Number</label>
+                    <input
+                      className="input"
+                      value={settingsForm.mpesaNumber}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          mpesaNumber: e.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Crypto Binance Transfer ID</label>
+                    <input
+                      className="input"
+                      value={settingsForm.binanceId}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          binanceId: e.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Admin Telegram Username</label>
+                    <input
+                      className="input"
+                      value={settingsForm.telegramHandle}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          telegramHandle: e.target.value,
+                        }))
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Payment Confirmation Caution Notice</label>
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    value={settingsForm.paymentCaution}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({
+                        ...prev,
+                        paymentCaution: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="goldbtn"
+                  style={{ marginTop: 14 }}
+                  disabled={busy}
+                >
+                  {busy ? "Saving..." : "Save Site Settings"} <span>↗</span>
+                </button>
+              </form>
             )}
           </div>
         )}

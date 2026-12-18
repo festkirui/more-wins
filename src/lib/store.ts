@@ -10,9 +10,14 @@ import {
   withPgTransaction,
   type DbClient,
 } from "./postgres";
-import { createInitialDatabase, hashPassword } from "./seed";
+import {
+  createInitialDatabase,
+  DEFAULT_SITE_SETTINGS,
+  hashPassword,
+} from "./seed";
 import type {
   AdminChatMessage,
+  AdminUserDetail,
   AppDatabase,
   BookmakerQuote,
   DailyEdition,
@@ -27,6 +32,7 @@ import type {
   PayAfterUserSummary,
   PickOutcome,
   PublicUser,
+  SiteSettings,
   TrackedBet,
 } from "./types";
 import { computeCombinedOdds } from "./utils";
@@ -71,6 +77,10 @@ async function readLocalDatabase(): Promise<AppDatabase> {
     parsed.adminMessages = Array.isArray(parsed.adminMessages)
       ? parsed.adminMessages
       : [];
+    parsed.siteSettings = {
+      ...DEFAULT_SITE_SETTINGS,
+      ...(parsed.siteSettings ?? {}),
+    };
     parsed.users = parsed.users.map((u) => ({
       ...u,
       payAfterAccess: Boolean(u.payAfterAccess),
@@ -1768,4 +1778,247 @@ export async function markAdminMessageRead(
   );
 
   return rows[0] ? mapAdminMessageRow(rows[0]) : null;
+}
+
+// ---------- Site Settings & Admin User Management ----------
+
+export async function getSiteSettings(): Promise<SiteSettings> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    return {
+      ...DEFAULT_SITE_SETTINGS,
+      ...(db.siteSettings ?? {}),
+    };
+  }
+
+  const rows = await queryPg<{ value: string }>(
+    `SELECT value FROM app_settings WHERE key = 'siteSettings'`
+  );
+  if (!rows[0]?.value) {
+    return { ...DEFAULT_SITE_SETTINGS };
+  }
+  try {
+    const parsed = JSON.parse(rows[0].value) as Partial<SiteSettings>;
+    return { ...DEFAULT_SITE_SETTINGS, ...parsed };
+  } catch {
+    return { ...DEFAULT_SITE_SETTINGS };
+  }
+}
+
+export async function updateSiteSettings(params: {
+  settings: Partial<SiteSettings>;
+  todayDate?: string;
+}): Promise<{ siteSettings: SiteSettings; todayDate: string }> {
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const next: SiteSettings = {
+        ...DEFAULT_SITE_SETTINGS,
+        ...(db.siteSettings ?? {}),
+        ...params.settings,
+      };
+      db.siteSettings = next;
+      if (params.todayDate && params.todayDate.trim()) {
+        db.todayDate = params.todayDate.trim();
+      }
+      return { siteSettings: next, todayDate: db.todayDate };
+    });
+  }
+
+  return withPgTransaction(async (client) => {
+    const existingRes = await client.query<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = 'siteSettings'`
+    );
+    let current = { ...DEFAULT_SITE_SETTINGS };
+    if (existingRes.rows[0]?.value) {
+      try {
+        current = { ...current, ...JSON.parse(existingRes.rows[0].value) };
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+    const next: SiteSettings = { ...current, ...params.settings };
+    await client.query(
+      `INSERT INTO app_settings (key, value)
+       VALUES ('siteSettings', $1)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [JSON.stringify(next)]
+    );
+
+    if (params.todayDate && params.todayDate.trim()) {
+      await client.query(
+        `INSERT INTO app_settings (key, value)
+         VALUES ('todayDate', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [params.todayDate.trim()]
+      );
+    }
+
+    const todayRes = await client.query<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = 'todayDate'`
+    );
+    return {
+      siteSettings: next,
+      todayDate: todayRes.rows[0]?.value ?? "2026-12-17",
+    };
+  });
+}
+
+export async function listAllUsersForAdmin(): Promise<AdminUserDetail[]> {
+  if (!isUsingPostgres()) {
+    const db = await readLocalDatabase();
+    return [...db.users]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        tier: u.tier,
+        tierExpiresAt: u.tierExpiresAt,
+        payAfterAccess: Boolean(u.payAfterAccess),
+        invoices: u.invoices ?? [],
+        trackedBetsCount: (u.trackedBets ?? []).length,
+        createdAt: u.createdAt,
+      }));
+  }
+
+  const [userRows, invoiceRows, betCounts] = await Promise.all([
+    queryPg<{
+      id: string;
+      name: string;
+      email: string;
+      role: "member" | "analyst";
+      tier: MembershipTier;
+      tier_expires_at: Date | string | null;
+      pay_after_access: boolean;
+      created_at: Date | string;
+    }>(
+      `SELECT id, name, email, role, tier, tier_expires_at, pay_after_access, created_at
+       FROM users
+       ORDER BY created_at DESC`
+    ),
+    queryPg<InvoiceRow>(
+      `SELECT id, user_id, plan_id, plan_name, amount, promo_code, payment_method, status, date
+       FROM invoices
+       ORDER BY date DESC`
+    ),
+    queryPg<{ user_id: string; cnt: number }>(
+      `SELECT user_id, COUNT(*)::int AS cnt FROM tracked_bets GROUP BY user_id`
+    ),
+  ]);
+
+  const invMap = new Map<string, InvoiceRecord[]>();
+  for (const inv of invoiceRows) {
+    const list = invMap.get(inv.user_id) ?? [];
+    list.push({
+      id: inv.id,
+      planId: inv.plan_id,
+      planName: inv.plan_name,
+      amount: Number(inv.amount),
+      promoCode: inv.promo_code ?? undefined,
+      paymentMethod: inv.payment_method,
+      status: inv.status,
+      date: toIsoString(inv.date),
+    });
+    invMap.set(inv.user_id, list);
+  }
+
+  const betCountMap = new Map<string, number>();
+  for (const b of betCounts) {
+    betCountMap.set(b.user_id, Number(b.cnt));
+  }
+
+  return userRows.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    tier: u.tier,
+    tierExpiresAt: u.tier_expires_at ? toIsoString(u.tier_expires_at) : undefined,
+    payAfterAccess: Boolean(u.pay_after_access),
+    invoices: invMap.get(u.id) ?? [],
+    trackedBetsCount: betCountMap.get(u.id) ?? 0,
+    createdAt: toIsoString(u.created_at),
+  }));
+}
+
+export async function adminUpdateUserMembership(
+  userId: string,
+  updates: {
+    tier?: MembershipTier;
+    payAfterAccess?: boolean;
+    role?: "member" | "analyst";
+  }
+): Promise<AdminUserDetail | null> {
+  const tierDays: Record<Exclude<MembershipTier, "none">, number> = {
+    daily: 1,
+    weekly: 7,
+    monthly: 30,
+  };
+
+  if (!isUsingPostgres()) {
+    return mutateLocalDatabase((db) => {
+      const user = db.users.find((u) => u.id === userId);
+      if (!user) return null;
+
+      if (updates.tier !== undefined) {
+        user.tier = updates.tier;
+        if (updates.tier === "none") {
+          user.tierExpiresAt = undefined;
+        } else {
+          const days = tierDays[updates.tier];
+          user.tierExpiresAt = new Date(
+            Date.now() + days * 24 * 60 * 60 * 1000
+          ).toISOString();
+        }
+      }
+      if (typeof updates.payAfterAccess === "boolean") {
+        user.payAfterAccess = updates.payAfterAccess;
+      }
+      if (updates.role) {
+        user.role = updates.role;
+      }
+
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        tier: user.tier,
+        tierExpiresAt: user.tierExpiresAt,
+        payAfterAccess: Boolean(user.payAfterAccess),
+        invoices: user.invoices ?? [],
+        trackedBetsCount: (user.trackedBets ?? []).length,
+        createdAt: user.createdAt,
+      };
+    });
+  }
+
+  if (updates.tier !== undefined) {
+    const expiryIso =
+      updates.tier === "none"
+        ? null
+        : new Date(
+            Date.now() + tierDays[updates.tier] * 24 * 60 * 60 * 1000
+          ).toISOString();
+    await queryPg(
+      `UPDATE users SET tier = $1, tier_expires_at = $2 WHERE id = $3`,
+      [updates.tier, expiryIso, userId]
+    );
+  }
+  if (typeof updates.payAfterAccess === "boolean") {
+    await queryPg(
+      `UPDATE users SET pay_after_access = $1 WHERE id = $2`,
+      [updates.payAfterAccess, userId]
+    );
+  }
+  if (updates.role) {
+    await queryPg(`UPDATE users SET role = $1 WHERE id = $2`, [
+      updates.role,
+      userId,
+    ]);
+  }
+
+  const all = await listAllUsersForAdmin();
+  return all.find((u) => u.id === userId) ?? null;
 }

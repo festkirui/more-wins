@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { MembershipTier, PublicUser } from "@/lib/types";
+import type { MembershipTier, PublicUser, SiteSettings } from "@/lib/types";
+import { DEFAULT_SITE_SETTINGS } from "@/lib/seed";
 
 export type PaidTier = Exclude<MembershipTier, "none">;
 
@@ -44,6 +45,7 @@ const PLAN_DETAILS: Record<
 interface CheckoutModalProps {
   planId: PaidTier | null;
   user: PublicUser | null;
+  siteSettings?: SiteSettings;
   onClose: () => void;
   onActivated: (user: PublicUser) => void;
 }
@@ -51,6 +53,7 @@ interface CheckoutModalProps {
 export default function CheckoutModal({
   planId,
   user,
+  siteSettings = DEFAULT_SITE_SETTINGS,
   onClose,
   onActivated,
 }: CheckoutModalProps) {
@@ -68,7 +71,14 @@ export default function CheckoutModal({
   if (!planId) return null;
 
   const activePlanId = selectedPlan || planId;
-  const plan = PLAN_DETAILS[activePlanId];
+  const basePlan = PLAN_DETAILS[activePlanId];
+  const dynamicPrice =
+    activePlanId === "daily"
+      ? siteSettings.dailyPrice
+      : activePlanId === "weekly"
+        ? siteSettings.weeklyPrice
+        : siteSettings.monthlyPrice;
+  const plan = { ...basePlan, price: dynamicPrice };
   const discountApplied = promoCode.trim().toUpperCase() === "DISCIPLINE20";
   const finalTotal = discountApplied
     ? (plan.price * 0.8).toFixed(2)
@@ -87,9 +97,9 @@ export default function CheckoutModal({
           promoCode: promoCode.trim(),
           paymentMethod:
             paymentType === "mpesa"
-              ? `M-Pesa Safaricom (+254729270116)${mpesaRef.trim() ? ` · ${mpesaRef.trim()}` : ""}`
+              ? `M-Pesa Safaricom (${siteSettings.mpesaNumber})${mpesaRef.trim() ? ` · ${mpesaRef.trim()}` : ""}`
               : paymentType === "binance"
-                ? `Crypto Binance Transfer (ID: 94780808)${binanceRef.trim() ? ` · ${binanceRef.trim()}` : ""}`
+                ? `Crypto Binance Transfer (ID: ${siteSettings.binanceId})${binanceRef.trim() ? ` · ${binanceRef.trim()}` : ""}`
                 : `Card •••• ${cardLast4.slice(-4) || "4242"}`,
           guestName: user ? undefined : guestName,
           guestEmail: user ? undefined : guestEmail,
