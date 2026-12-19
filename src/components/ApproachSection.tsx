@@ -64,6 +64,7 @@ export default function ApproachSection() {
             <div className="formRow">
               <div>
                 <label
+                  htmlFor="bankroll-input"
                   style={{
                     fontSize: 8,
                     letterSpacing: 1.2,
@@ -75,6 +76,7 @@ export default function ApproachSection() {
                   BANKROLL ($)
                 </label>
                 <input
+                  id="bankroll-input"
                   className="input"
                   type="number"
                   min={50}
@@ -85,6 +87,7 @@ export default function ApproachSection() {
               </div>
               <div>
                 <label
+                  htmlFor="unit-pct-input"
                   style={{
                     fontSize: 8,
                     letterSpacing: 1.2,
@@ -96,6 +99,7 @@ export default function ApproachSection() {
                   UNIT % (1-5%)
                 </label>
                 <input
+                  id="unit-pct-input"
                   className="input"
                   type="number"
                   min={0.5}
