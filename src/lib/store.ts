@@ -81,10 +81,17 @@ async function readLocalDatabase(): Promise<AppDatabase> {
       ...DEFAULT_SITE_SETTINGS,
       ...(parsed.siteSettings ?? {}),
     };
-    parsed.users = parsed.users.map((u) => ({
-      ...u,
-      payAfterAccess: Boolean(u.payAfterAccess),
-    }));
+    parsed.users = parsed.users
+      .filter(
+        (u) =>
+          !["member@morewins.io", "analyst@morewins.io"].includes(
+            u.email.toLowerCase()
+          )
+      )
+      .map((u) => ({
+        ...u,
+        payAfterAccess: Boolean(u.payAfterAccess),
+      }));
     return parsed;
   } catch {
     const initial = createInitialDatabase();
@@ -385,42 +392,21 @@ export async function getUserById(userId: string): Promise<PublicUser | null> {
 export async function authenticateUser(params: {
   email?: string;
   password?: string;
-  demoRole?: "member" | "analyst";
 }): Promise<PublicUser | null> {
+  const email = (params.email ?? "").trim().toLowerCase();
+  const hashed = hashPassword(params.password ?? "");
   if (!isUsingPostgres()) {
     const db = await readLocalDatabase();
-    let user: MemberUser | undefined;
-    if (params.demoRole) {
-      const targetEmail =
-        params.demoRole === "analyst" ? "analyst@morewins.io" : "member@morewins.io";
-      user = db.users.find((u) => u.email === targetEmail);
-    } else {
-      const email = (params.email ?? "").trim().toLowerCase();
-      const hashed = hashPassword(params.password ?? "");
-      user = db.users.find(
-        (u) => u.email.toLowerCase() === email && u.passwordHash === hashed
-      );
-    }
+    const user = db.users.find(
+      (u) => u.email.toLowerCase() === email && u.passwordHash === hashed
+    );
     return user ? sanitizeUser(user) : null;
   }
 
-  let matchedRows: { id: string }[];
-  if (params.demoRole) {
-    const targetEmail =
-      params.demoRole === "analyst" ? "analyst@morewins.io" : "member@morewins.io";
-    matchedRows = await queryPg<{ id: string }>(
-      "SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
-      [targetEmail]
-    );
-  } else {
-    const email = (params.email ?? "").trim().toLowerCase();
-    const hashed = hashPassword(params.password ?? "");
-    matchedRows = await queryPg<{ id: string }>(
-      "SELECT id FROM users WHERE LOWER(email) = $1 AND password_hash = $2 LIMIT 1",
-      [email, hashed]
-    );
-  }
-
+  const matchedRows = await queryPg<{ id: string }>(
+    "SELECT id FROM users WHERE LOWER(email) = $1 AND password_hash = $2 LIMIT 1",
+    [email, hashed]
+  );
   const userId = matchedRows[0]?.id;
   if (!userId) return null;
   return loadPgUserById(userId);
@@ -618,10 +604,11 @@ export async function checkoutMembership(params: {
   days: number;
   promoCode?: string;
   paymentMethod: string;
-  guestName?: string;
-  guestEmail?: string;
-  guestPassword?: string;
 }): Promise<{ user: PublicUser } | { error: string }> {
+  if (!params.sessionUserId) {
+    return { error: "Sign in or create an account before checkout." };
+  }
+
   const expiry = new Date();
   expiry.setDate(expiry.getDate() + params.days);
   const expiryIso = expiry.toISOString();
@@ -630,38 +617,7 @@ export async function checkoutMembership(params: {
 
   if (!isUsingPostgres()) {
     return mutateLocalDatabase((db) => {
-      let targetUser: MemberUser | undefined;
-      if (params.sessionUserId) {
-        targetUser = db.users.find((u) => u.id === params.sessionUserId);
-      } else {
-        const email = (params.guestEmail ?? "").trim().toLowerCase();
-        const name = (params.guestName ?? "").trim();
-        const password = params.guestPassword ?? "member2026";
-        if (!email || !name) {
-          return { error: "Please enter your name and email to activate access." } as const;
-        }
-        targetUser = db.users.find((u) => u.email.toLowerCase() === email);
-        if (!targetUser) {
-          targetUser = {
-            id: `usr-${crypto.randomUUID().slice(0, 8)}`,
-            name,
-            email,
-            passwordHash: hashPassword(password),
-            role: "member",
-            tier: "none",
-            payAfterAccess: false,
-            oddsFormat: "decimal",
-            dailyAlertEnabled: true,
-            unitSize: 20,
-            dailyStakeLimit: 100,
-            savedPickIds: [],
-            trackedBets: [],
-            invoices: [],
-            createdAt: invoiceDate,
-          };
-          db.users.push(targetUser);
-        }
-      }
+      const targetUser = db.users.find((u) => u.id === params.sessionUserId);
 
       if (!targetUser) {
         return { error: "Account not found." } as const;
@@ -687,38 +643,11 @@ export async function checkoutMembership(params: {
   return withPgTransaction(async (client) => {
     let targetUserId: string | undefined;
 
-    if (params.sessionUserId) {
-      const existing = await client.query<{ id: string }>(
-        "SELECT id FROM users WHERE id = $1 FOR UPDATE",
-        [params.sessionUserId]
-      );
-      targetUserId = existing.rows[0]?.id;
-    } else {
-      const email = (params.guestEmail ?? "").trim().toLowerCase();
-      const name = (params.guestName ?? "").trim();
-      const password = params.guestPassword ?? "member2026";
-      if (!email || !name) {
-        return { error: "Please enter your name and email to activate access." } as const;
-      }
-
-      const existing = await client.query<{ id: string }>(
-        "SELECT id FROM users WHERE LOWER(email) = $1 FOR UPDATE",
-        [email]
-      );
-      if (existing.rows[0]) {
-        targetUserId = existing.rows[0].id;
-      } else {
-        targetUserId = `usr-${crypto.randomUUID().slice(0, 8)}`;
-        await client.query(
-          `INSERT INTO users (
-             id, name, email, password_hash, role, tier, odds_format,
-             daily_alert_enabled, unit_size, daily_stake_limit, saved_pick_ids, created_at
-           )
-           VALUES ($1, $2, $3, $4, 'member', 'none', 'decimal', TRUE, 20, 100, '[]'::jsonb, $5)`,
-          [targetUserId, name, email, hashPassword(password), invoiceDate]
-        );
-      }
-    }
+    const existing = await client.query<{ id: string }>(
+      "SELECT id FROM users WHERE id = $1 FOR UPDATE",
+      [params.sessionUserId]
+    );
+    targetUserId = existing.rows[0]?.id;
 
     if (!targetUserId) {
       return { error: "Account not found." } as const;

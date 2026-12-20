@@ -296,24 +296,6 @@ export default function AdminDeskClient({
     }
   }
 
-  async function handleDemoAnalystSignIn() {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ demoRole: "analyst" }),
-      });
-      const data = await res.json();
-      if (res.ok && data.user) {
-        setUser(data.user);
-        await loadPayAfterAdminData();
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function handleToggleUserPayAfter(targetUserId: string, nextAccess: boolean) {
     setBusy(true);
@@ -588,25 +570,16 @@ export default function AdminDeskClient({
               Sign in as Lead Analyst
             </h3>
             <p className="muted" style={{ lineHeight: 1.7 }}>
-              Publishing and result settlement require analyst credentials. Use the
-              one-click demo analyst sign-in below to test publishing and live
-              settlement.
+              Publishing and result settlement require an analyst account. Sign in
+              with your authorized account to continue.
             </p>
             <div style={{ display: "flex", gap: 12, marginTop: 18, flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="goldbtn"
-                onClick={handleDemoAnalystSignIn}
-                disabled={busy}
-              >
-                {busy ? "Signing in..." : "Sign in as Lead Analyst (Demo)"} <span>↗</span>
-              </button>
-              <button
-                type="button"
-                className="login"
                 onClick={() => setAuthOpen(true)}
               >
-                Manual login
+                Sign in to analyst account <span>↗</span>
               </button>
             </div>
           </div>

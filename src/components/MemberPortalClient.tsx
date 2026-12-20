@@ -171,8 +171,8 @@ export default function MemberPortalClient({
               Access your More Wins Member Portal
             </h3>
             <p className="muted" style={{ lineHeight: 1.7 }}>
-              Sign in with your member credentials or use one-click demo access to
-              inspect personal bet tracking, billing invoices, and saved picks.
+              Sign in with your account credentials to view personal bet tracking,
+              billing invoices, and saved picks.
             </p>
             <div style={{ display: "flex", gap: 12, marginTop: 18, flexWrap: "wrap" }}>
               <button
@@ -180,7 +180,7 @@ export default function MemberPortalClient({
                 className="goldbtn"
                 onClick={() => setAuthOpen(true)}
               >
-                Member login / Demo access <span>↗</span>
+                Sign in or create account <span>↗</span>
               </button>
               <Link href="/#picks" className="login">
                 Back to Daily Three

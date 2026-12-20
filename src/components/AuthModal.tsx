@@ -46,29 +46,6 @@ export default function AuthModal({ open, onClose, onSuccess }: AuthModalProps) 
     }
   }
 
-  async function handleDemoLogin(demoRole: "member" | "analyst") {
-    setError("");
-    setLoading(true);
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ demoRole }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Demo login failed.");
-        return;
-      }
-      onSuccess(data.user);
-      onClose();
-    } catch {
-      setError("Network error while signing in.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div className="modalShade" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -126,7 +103,7 @@ export default function AuthModal({ open, onClose, onSuccess }: AuthModalProps) 
             <input
               className="input"
               type="email"
-              placeholder="member@morewins.io"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -164,35 +141,6 @@ export default function AuthModal({ open, onClose, onSuccess }: AuthModalProps) 
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: 20,
-            paddingTop: 16,
-            borderTop: "1px solid var(--line)",
-          }}
-        >
-          <div className="eyebrow" style={{ marginBottom: 10 }}>
-            INSTANT DEMO ACCESS
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <button
-              type="button"
-              className="ghostBtn"
-              disabled={loading}
-              onClick={() => handleDemoLogin("member")}
-            >
-              Demo Member (Weekly)
-            </button>
-            <button
-              type="button"
-              className="ghostBtn"
-              disabled={loading}
-              onClick={() => handleDemoLogin("analyst")}
-            >
-              Demo Analyst (Admin)
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

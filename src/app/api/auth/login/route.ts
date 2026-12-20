@@ -6,10 +6,9 @@ export async function POST(req: NextRequest) {
   const body = (await req.json()) as {
     email?: string;
     password?: string;
-    demoRole?: "member" | "analyst";
   };
 
-  if (!body.demoRole && (!(body.email ?? "").trim() || !(body.password ?? ""))) {
+  if (!(body.email ?? "").trim() || !(body.password ?? "")) {
     return NextResponse.json(
       { error: "Email and password are required." },
       { status: 400 }
@@ -19,7 +18,6 @@ export async function POST(req: NextRequest) {
   const user = await authenticateUser({
     email: body.email,
     password: body.password,
-    demoRole: body.demoRole,
   });
 
   if (!user) {
