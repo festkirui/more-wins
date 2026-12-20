@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { DailyEdition, MatchPick, OddsFormat, PublicUser } from "@/lib/types";
 import { computeCombinedOdds, formatOdds, settlePickUnits } from "@/lib/utils";
+import FixturePicksList from "@/components/FixturePicksList";
 
 interface PicksSectionProps {
   todayDate: string;
@@ -124,6 +125,8 @@ export default function PicksSection({
           </div>
         )}
       </div>
+
+      <FixturePicksList />
 
       <div className="pickToolbar">
         <div className="tabs">
