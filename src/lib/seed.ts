@@ -626,7 +626,44 @@ export const INITIAL_EDITIONS: DailyEdition[] = [
   },
 ];
 
-export const INITIAL_USERS: MemberUser[] = [];
+export const INITIAL_USERS: MemberUser[] = [
+  {
+    id: "usr-demo-member",
+    name: "Marcus Reid",
+    email: "member@morewins.io",
+    passwordHash: hashPassword("discipline2026"),
+    role: "member",
+    tier: "weekly",
+    tierExpiresAt: "2026-12-24T23:59:59Z",
+    payAfterAccess: false,
+    oddsFormat: "decimal",
+    dailyAlertEnabled: true,
+    unitSize: 25,
+    dailyStakeLimit: 150,
+    savedPickIds: ["2026-12-17-1", "2026-12-17-3"],
+    trackedBets: [],
+    invoices: [],
+    createdAt: "2026-12-10T09:00:00Z",
+  },
+  {
+    id: "usr-analyst",
+    name: "Elena Vance (Lead Analyst)",
+    email: "analyst@morewins.io",
+    passwordHash: hashPassword("analyst2026"),
+    role: "analyst",
+    tier: "monthly",
+    tierExpiresAt: "2027-01-17T23:59:59Z",
+    payAfterAccess: true,
+    oddsFormat: "decimal",
+    dailyAlertEnabled: true,
+    unitSize: 50,
+    dailyStakeLimit: 300,
+    savedPickIds: [],
+    trackedBets: [],
+    invoices: [],
+    createdAt: "2026-11-15T08:00:00Z",
+  },
+];
 
 export const INITIAL_PAY_AFTER_MATCHES: PayAfterMatch[] = [
   {

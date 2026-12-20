@@ -14,6 +14,7 @@ import {
   createInitialDatabase,
   DEFAULT_SITE_SETTINGS,
   hashPassword,
+  INITIAL_USERS,
 } from "./seed";
 import type {
   AdminChatMessage,
@@ -81,17 +82,18 @@ async function readLocalDatabase(): Promise<AppDatabase> {
       ...DEFAULT_SITE_SETTINGS,
       ...(parsed.siteSettings ?? {}),
     };
-    parsed.users = parsed.users
-      .filter(
-        (u) =>
-          !["member@morewins.io", "analyst@morewins.io"].includes(
-            u.email.toLowerCase()
-          )
-      )
-      .map((u) => ({
-        ...u,
-        payAfterAccess: Boolean(u.payAfterAccess),
-      }));
+    const existingEmails = new Set(
+      parsed.users.map((u) => u.email.toLowerCase())
+    );
+    parsed.users = [
+      ...parsed.users,
+      ...INITIAL_USERS.filter(
+        (user) => !existingEmails.has(user.email.toLowerCase())
+      ).map((user) => structuredClone(user)),
+    ].map((u) => ({
+      ...u,
+      payAfterAccess: Boolean(u.payAfterAccess),
+    }));
     return parsed;
   } catch {
     const initial = createInitialDatabase();
