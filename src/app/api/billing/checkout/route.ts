@@ -8,10 +8,14 @@ import {
 import type { MembershipTier } from "@/lib/types";
 
 export async function POST(req: NextRequest) {
-  const [sessionUser, siteSettings] = await Promise.all([
-    getSessionUser(),
-    getSiteSettings(),
-  ]);
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) {
+    return NextResponse.json(
+      { error: "Sign in or create an account before checkout." },
+      { status: 401 }
+    );
+  }
+  const siteSettings = await getSiteSettings();
   const PLAN_PRICES: Record<
     Exclude<MembershipTier, "none">,
     { name: string; price: number; days: number }
@@ -24,9 +28,6 @@ export async function POST(req: NextRequest) {
     planId: Exclude<MembershipTier, "none">;
     promoCode?: string;
     paymentMethod?: string;
-    guestName?: string;
-    guestEmail?: string;
-    guestPassword?: string;
   };
 
   const plan = PLAN_PRICES[body.planId];
@@ -39,16 +40,13 @@ export async function POST(req: NextRequest) {
   const finalAmount = Number((plan.price * (1 - discount)).toFixed(2));
 
   const result = await checkoutMembership({
-    sessionUserId: sessionUser?.id,
+    sessionUserId: sessionUser.id,
     planId: body.planId,
     planName: plan.name,
     amount: finalAmount,
     days: plan.days,
     promoCode: discount > 0 ? normalizedPromo : undefined,
     paymentMethod: body.paymentMethod?.trim() || "Card •••• 4242",
-    guestName: body.guestName,
-    guestEmail: body.guestEmail,
-    guestPassword: body.guestPassword,
   });
 
   if ("error" in result) {

@@ -62,8 +62,6 @@ export default function CheckoutModal({
   const [mpesaRef, setMpesaRef] = useState("");
   const [binanceRef, setBinanceRef] = useState("");
   const [promoCode, setPromoCode] = useState("");
-  const [guestName, setGuestName] = useState("");
-  const [guestEmail, setGuestEmail] = useState("");
   const [cardLast4, setCardLast4] = useState("4242");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -101,8 +99,6 @@ export default function CheckoutModal({
               : paymentType === "binance"
                 ? `Crypto Binance Transfer (ID: ${siteSettings.binanceId})${binanceRef.trim() ? ` · ${binanceRef.trim()}` : ""}`
                 : `Card •••• ${cardLast4.slice(-4) || "4242"}`,
-          guestName: user ? undefined : guestName,
-          guestEmail: user ? undefined : guestEmail,
         }),
       });
       const data = await res.json();
@@ -179,38 +175,22 @@ export default function CheckoutModal({
           })}
         </div>
 
+        {!user ? (
+          <div className="panelBox" style={{ marginTop: 18 }}>
+            <div className="eyebrow">ACCOUNT REQUIRED</div>
+            <p className="muted" style={{ margin: "10px 0 14px" }}>
+              Sign in or create an account before continuing to membership checkout.
+            </p>
+            <button type="button" className="goldbtn" onClick={onClose}>
+              Return to sign in <span>↗</span>
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleCheckout} style={{ marginTop: 18 }}>
-          {!user ? (
-            <div className="formRow">
-              <div className="field">
-                <label>Your Name</label>
-                <input
-                  className="input"
-                  type="text"
-                  placeholder="Jordan Cole"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>Email Address</label>
-                <input
-                  className="input"
-                  type="email"
-                  placeholder="jordan@example.com"
-                  value={guestEmail}
-                  onChange={(e) => setGuestEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="successBox">
-              Activating for signed-in member: <strong>{user.name}</strong> (
-              {user.email})
-            </div>
-          )}
+          <div className="successBox">
+            Activating for signed-in member: <strong>{user.name}</strong> (
+            {user.email})
+          </div>
 
           <div className="field" style={{ marginTop: 14 }}>
             <label>Payment Method</label>
@@ -461,7 +441,7 @@ export default function CheckoutModal({
             type="submit"
             className="goldbtn"
             style={{ width: "100%", justifyContent: "space-between", marginTop: 16 }}
-            disabled={loading}
+            disabled={loading || !user}
           >
             <span>
               {loading
@@ -471,6 +451,7 @@ export default function CheckoutModal({
             <span>↗</span>
           </button>
         </form>
+        )}
       </div>
     </div>
   );

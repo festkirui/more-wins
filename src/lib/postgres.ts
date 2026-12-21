@@ -248,6 +248,31 @@ async function seedInitialData(client: DbClient): Promise<void> {
   // Serialize first-time schema seeding across parallel serverless cold starts
   await client.query("SELECT pg_advisory_xact_lock(8842026)");
 
+  const [memberSeed, analystSeed] = INITIAL_USERS;
+  if (memberSeed && analystSeed) {
+    await client.query(
+      `WITH restored AS (
+         INSERT INTO app_settings (key, value)
+         VALUES ('demo_credentials_restored', 'true')
+         ON CONFLICT (key) DO NOTHING
+         RETURNING key
+       )
+       UPDATE users
+       SET password_hash = CASE LOWER(email)
+         WHEN $3 THEN $1
+         WHEN $4 THEN $2
+       END
+       FROM restored
+       WHERE LOWER(email) IN ($3, $4)`,
+      [
+        memberSeed.passwordHash,
+        analystSeed.passwordHash,
+        memberSeed.email.toLowerCase(),
+        analystSeed.email.toLowerCase(),
+      ]
+    );
+  }
+
   const seededRes = await client.query<{ value: string }>(
     "SELECT value FROM app_settings WHERE key = 'seeded'"
   );
